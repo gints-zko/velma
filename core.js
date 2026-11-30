@@ -1,0 +1,434 @@
+/* Вельма v1.0.0 — ядро: хранилище, вход, темы, разметка текста, маршрутизация, главные экраны.
+   Номера портов нигде не зашиты: приложение работает с любым адресом, с которого открыто. */
+window.V = window.V || {};
+(function (V) {
+  'use strict';
+  V.VERSION = 'v1.0.1';
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = p => (p || 'n') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  V.$ = $; V.$$ = $$; V.esc = esc; V.uid = uid;
+  V.DB = null; V.CFG = {}; V.server = false; V.reader = false; V.preview = false;
+  V.A = {}; V.hist = [];                       // обработчики data-act
+  V.routes = {};                  // маршруты
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch (e) { } }
+  };
+  V.LS = LS;
+
+  /* ---------- хранилище (IndexedDB + файл сервера, если открыто через velma_server.py) ---------- */
+  function idb() { return new Promise((res, rej) => { const r = indexedDB.open('velma', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+  async function kvGet(k) { try { const d = await idb(); return await new Promise(res => { const q = d.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
+  async function kvSet(k, v) { try { const d = await idb(); return await new Promise(res => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => res(true); t.onerror = () => res(false); }); } catch (e) { return false; } }
+  V.kvGet = kvGet; V.kvSet = kvSet;
+
+  const PILLARS = [
+    ['p_cosmos', 'Космос и Вселенная', '🌌', 'Светило, Светлое и Тёмное Лико, Безликая ночь, ткань мироздания.'],
+    ['p_pantheon', 'Пантеон богов и Высшие силы', '🕯️', 'Храмы Ликов, локальные духи, духи рода, элементалии.'],
+    ['p_magic', 'Магия, Башни и Гильдии', '🔮', 'Первостихии и их 12 форм, 8 высших сил, башни, гильдии.'],
+    ['p_map', 'Карта земель', '🗺️', 'Материки, острова, проливы, народы и многослойный атлас.']
+  ];
+  const BUILTIN = [
+    ['m0', 'Общая карта мира', 'img/maps/map0.jpg', 1448, 1086], ['m1', 'Навемари', 'img/maps/map1.jpg', 1024, 1536], ['m2', 'Мирьян', 'img/maps/map2.jpg', 1079, 1536],
+    ['m3', 'Хеарша (южная пустыня)', 'img/maps/map3.jpg', 1536, 1024], ['m4', 'Остров Руин', 'img/maps/map4.jpg', 1271, 1238], ['m5', 'Затуманенный Остров', 'img/maps/map5.jpg', 1536, 1024]];
+  V.BUILTIN = BUILTIN;
+  function newDB() {
+    const S = window.VELMA_SEED, nodes = {};
+    if (!S && V.pubWorld) { const c = JSON.parse(JSON.stringify(V.pubWorld)); delete c['режим']; c.settings = { mode: 'closed', pinned: [], chapter: '' }; c.rev = Date.now(); return c; }
+    if (S) S.nodes.forEach((n, i) => { n.ord = i; nodes[n.id] = n; });
+    else PILLARS.forEach((p, i) => { nodes[p[0]] = { id: p[0], kind: 'folder', parent: 'root', title: p[1], icon: p[2], desc: p[3], ord: i }; });
+    const terms = S ? S.terms.map(t => ({ id: uid('t'), term: t.term, def: t.def_, topic: t.topic || '' })) : [];
+    const timeline = S ? S.timeline.slice() : [];
+    return {
+      v: 1, rev: Date.now(), settings: { mode: 'closed', pinned: [], chapter: '' }, nodes, terms, timeline,
+      atlas: { maps: BUILTIN.map(m => ({ id: m[0], name: m[1], src: m[2], img: '', w: m[3], h: m[4] })), feats: [] }
+    };
+  }
+  V.SECTIONS = [['draft', '📝 Пока в черновиках', 'f_drafts', 2, 'p_cosmos', '📝'], ['magic', 'Магия и стихии', 'f_forms', 2, 'p_magic', '🔮'], ['beasts', 'Существа и духи', 'f_local', 1, 'p_pantheon', '🐾'], ['races', 'Расы и народы', 'f_peoples', 3, 'p_map', '👥'], ['jobs', 'Профессии и ремёсла', 'f_castes', 3, 'p_magic', '⚒️'], ['orders', 'Королевства и ордена', 'f_guilds', 3, 'p_magic', '🏰']];
+  function fixDB(d) {
+    d.nodes = d.nodes || {};
+    d.settings = d.settings || {}; d.settings.pinned = d.settings.pinned || []; d.settings.mode = d.settings.mode || 'closed';
+    d.terms = d.terms || []; d.timeline = d.timeline || []; d.atlas = d.atlas || { maps: [], feats: [] };
+    BUILTIN.forEach((m, i) => { let x = d.atlas.maps.find(y => y.id === m[0]); if (!x) d.atlas.maps.splice(i, 0, x = { id: m[0], name: m[1], img: '', w: m[3], h: m[4] }); x.src = m[2]; if (!x.img) { x.w = m[3]; x.h = m[4]; } });
+    PILLARS.forEach((p, i) => { if (!d.nodes[p[0]]) d.nodes[p[0]] = { id: p[0], kind: 'folder', parent: 'root', title: p[1], icon: p[2], desc: p[3], ord: i }; });
+    V.SECTIONS.forEach((x, k) => { if (!d.nodes[x[2]]) d.nodes[x[2]] = { id: x[2], kind: 'folder', parent: x[4], title: x[1].replace(/^📝 /, ''), icon: x[5], desc: 'Раздел Мастерской автора.', ord: 900 + k }; });
+    let i = 0; Object.values(d.nodes).forEach(n => { if (n.ord == null) n.ord = 1000 + (i++); });
+    return d;
+  }
+  let saveT = null;
+  V.save = function () {
+    V.DB.rev = Date.now(); V._idx = null;
+    clearTimeout(saveT);
+    saveT = setTimeout(async () => {
+      await kvSet('db', V.DB);
+      if (V.server) { try { await fetch('/__db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(V.DB) }); } catch (e) { } }
+    }, 350);
+  };
+  V.saveNow = async function () { clearTimeout(saveT); V.DB.rev = Date.now(); await kvSet('db', V.DB); if (V.server) { try { await fetch('/__db', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(V.DB) }); } catch (e) { } } };
+
+  /* ---------- дерево ---------- */
+  V.node = id => V.DB.nodes[id];
+  V.nodes = () => Object.values(V.DB.nodes);
+  V.isVisible = n => !(V.reader || V.preview) || !n.draft;
+  V.kids = function (pid) {
+    return V.nodes().filter(n => n.parent === pid).sort((a, b) => ((a.kind === 'folder' ? 0 : 1) - (b.kind === 'folder' ? 0 : 1)) || (a.ord - b.ord));
+  };
+  V.target = n => n && n.kind === 'portal' ? V.DB.nodes[n.target] : n;
+  V.pathOf = function (id) { const out = []; let n = V.DB.nodes[id], g = 0; while (n && g++ < 60) { out.unshift(n); n = V.DB.nodes[n.parent]; } return out; };
+  V.descendants = function (id) { const out = new Set(); const st = [id]; while (st.length) { const x = st.pop(); V.nodes().forEach(n => { if (n.parent === x && !out.has(n.id)) { out.add(n.id); st.push(n.id); } }); } return out; };
+  V.hasVisible = function (f) { // папка видна, если внутри есть что показать
+    if (!(V.reader || V.preview)) return true;
+    return V.kids(f.id).some(k => { const t = V.target(k); if (!t) return false; return t.kind === 'folder' ? V.hasVisible(t) : V.isVisible(t); });
+  };
+  V.floorOf = id => Math.max(0, V.pathOf(id).length - 0);
+
+  /* ---------- шаблоны карточек ---------- */
+  const ACT = ['высокая', 'обычная', 'спит', 'не задана'];
+  V.ACT = ACT;
+  V.TPL = {
+    1: { name: 'Существо / Дух / Элементаль', icon: '🐾', fields: [['elem', 'Стихия и форма', 'text'], ['act', 'Активность по Ликам', 'act'], ['areal', 'Ареал на карте', 'area'], ['char', 'Характер', 'area'], ['res', 'Добываемые ресурсы', 'area']] },
+    2: { name: 'Магия / Стихия / Артефакт', icon: '🔮', fields: [['src', 'Источник', 'text'], ['owner', 'Кто владеет', 'text'], ['reson', 'Резонанс с Ликами', 'area'], ['price', 'Цена', 'text']] },
+    3: { name: 'Персонаж / Профессия / Орден', icon: '🧙', fields: [['rank', 'Ступень / ранг', 'text'], ['land', 'Земля и храм', 'text'], ['skills', 'Навыки / клятвы', 'area'], ['relic', 'Личный артефакт / дух рода', 'text']] },
+    4: { name: 'Земля / Город / Башня / Место силы', icon: '🏰', fields: [['pin', 'Метка на карте', 'pin'], ['patron', 'Покровительство Лика', 'text'], ['trade', 'Промыслы и ресурсы', 'area']] }
+  };
+  V.FACES = [['l', 'Светлый Лик', '🌕'], ['d', 'Тёмный Лик', '🌑'], ['n', 'Безлик', '🌘']];
+
+  /* ---------- разметка текста, термины и подсказки ---------- */
+  function stemRx(w) {
+    const L = w.length; let st = L >= 6 ? w.slice(0, L - 2) : L >= 4 ? w.slice(0, L - 1) : w;
+    return st.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + (L >= 4 ? '[а-яё]{0,3}' : '(?![а-яё])');
+  }
+  function phraseRx(s) { return s.trim().split(/[\s\-]+/).filter(Boolean).map(stemRx).join('[\\s\\-]+'); }
+  V.termIndex = function () {
+    if (V._idx) return V._idx;
+    const ents = [];
+    V.nodes().forEach(n => { if (n.kind === 'card' && V.isVisible(n)) [n.title].concat(n.alias || []).forEach(t => t && t.trim().length > 2 && ents.push({ t: t.trim(), card: n.id, def: n.term || n.desc || '' })); });
+    V.DB.terms.forEach(t => t.term && ents.push({ t: t.term.trim(), card: null, def: t.def }));
+    ents.sort((a, b) => b.t.length - a.t.length);
+    let rx = null;
+    try { rx = new RegExp('(^|[^А-Яа-яЁё0-9_])(' + ents.map(e => '(' + phraseRx(e.t) + ')').join('|') + ')', 'giu'); } catch (e) { rx = null; }
+    V._idx = { ents, rx }; return V._idx;
+  };
+  V.entryRx = function (n) { // регулярка «где упоминается» для карточки
+    const arr = [n.title].concat(n.alias || []).filter(x => x && x.trim().length > 2);
+    if (!arr.length) return null;
+    try { return new RegExp('(^|[^А-Яа-яЁё0-9_])(' + arr.map(phraseRx).join('|') + ')', 'iu'); } catch (e) { return null; }
+  };
+  function inline(raw, ctx) {
+    // [[Ссылки]] + автоподсказки (первое вхождение каждого термина в статье)
+    const parts = raw.split(/\[\[([^\]]+)\]\]/);
+    let out = '';
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2) {
+        const nm = parts[i].trim().toLowerCase();
+        const c = V.nodes().find(n => n.kind === 'card' && V.isVisible(n) && (n.title.toLowerCase() === nm));
+        out += c ? '<a href="#/c/' + c.id + '" class="ln">' + esc(parts[i]) + '</a>' : '<span class="ln dead">' + esc(parts[i]) + '</span>';
+        continue;
+      }
+      const seg = parts[i], idx = V.termIndex();
+      if (!idx.rx || !seg) { out += esc(seg); continue; }
+      let last = 0, m; idx.rx.lastIndex = 0;
+      while ((m = idx.rx.exec(seg))) {
+        let gi = -1; for (let k = 3; k < m.length; k++) if (m[k] !== undefined) { gi = k - 3; break; }
+        const e = idx.ents[gi]; const lead = m[1] || '';
+        const start = m.index + lead.length, word = m[2];
+        if (!e || (e.card && e.card === ctx.self) || ctx.seen.has(e.t.toLowerCase())) { continue; }
+        ctx.seen.add(e.t.toLowerCase());
+        out += esc(seg.slice(last, start)) + '<span class="tm" data-act="tip" data-card="' + (e.card || '') + '" data-def="' + esc(e.def) + '" data-t="' + esc(e.t) + '">' + esc(word) + '</span>';
+        last = start + word.length;
+      }
+      out += esc(seg.slice(last));
+    }
+    return out;
+  }
+  V.fmt = function (text, self) {
+    if (!text) return '';
+    const ctx = { self: self || '', seen: new Set() };
+    const lines = String(text).split('\n'); let h = '', inUl = false;
+    const close = () => { if (inUl) { h += '</ul>'; inUl = false; } };
+    lines.forEach(l => {
+      if (/^◆ /.test(l)) { close(); h += '<h4>' + esc(l.slice(2)) + '</h4>'; }
+      else if (/^[-•] /.test(l)) { if (!inUl) { h += '<ul>'; inUl = true; } h += '<li>' + inline(l.slice(2), ctx) + '</li>'; }
+      else if (/^> /.test(l)) { close(); h += '<blockquote>' + inline(l.slice(2), ctx) + '</blockquote>'; }
+      else if (!l.trim()) { close(); }
+      else { close(); h += '<p>' + inline(l, ctx) + '</p>'; }
+    });
+    close(); return h;
+  };
+  V.byTitle = function (t) { t = String(t).trim().toLowerCase(); return V.nodes().find(c => c.kind === 'card' && V.isVisible(c) && (c.title.toLowerCase() === t || (c.alias || []).some(a => a.toLowerCase() === t))); };
+  V.cardText = function (n) {
+    const f = n.fields || {}; const ex = (n.extra || []).map(e => e.k + ' ' + e.v).join(' ');
+    return [n.desc, n.body, Object.values(f).join(' '), ex, (n.faces || {}).l, (n.faces || {}).d, (n.faces || {}).n, n.tabu, (n.floors || []).map(x => x.n + ' ' + x.text).join(' '), (n.tags || []).join(' ')].join(' \n ');
+  };
+  V.mentions = function (n) {
+    const rx = V.entryRx(n); if (!rx) return [];
+    return V.nodes().filter(c => c.kind === 'card' && c.id !== n.id && V.isVisible(c) && rx.test(V.cardText(c)));
+  };
+
+  /* ---------- темы ---------- */
+  V.THEMES = [['light', 'Светлый Лик · Пергамент', 'img/emblem_gold.jpg'], ['dark', 'Тёмный Лик · Обсидиановая Ночь', 'img/emblem_silver.jpg'], ['draft', 'Мастерская Артефактора · Чертёжная', 'img/emblem_fire.jpg']];
+  V.theme = function () { return LS.get('velma.theme', 'light'); };
+  V.applyTheme = function (t) {
+    if (!V.THEMES.some(x => x[0] === t)) t = 'light';
+    LS.set('velma.theme', t);
+    const night = LS.get('velma.night', '0') === '1';
+    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-night', night ? '1' : '0');
+    const th = V.THEMES.find(x => x[0] === t);
+    const img = $('#embImg'); if (img) img.src = night ? 'img/emblem_fire.jpg' : th[2];
+    $$('.seal').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    const mt = document.querySelector('meta[name=theme-color]');
+    if (mt) mt.content = night ? '#0a0806' : ({ light: '#5b3a1a', dark: '#0b1020', draft: '#2b5d8a' }[t]);
+  };
+  V.A.theme = el => { V.applyTheme(el.dataset.t); };
+  V.A.night = () => { LS.set('velma.night', LS.get('velma.night', '0') === '1' ? '0' : '1'); V.applyTheme(V.theme()); render(); };
+
+  /* ---------- шапка ---------- */
+  function drawHeader() {
+    $('#hdr').innerHTML =
+      '<div class="hrow"><button class="hb" data-act="back" aria-label="Назад">←</button><a class="emb" href="#/" title="В начало"><img id="embImg" alt="VELMA"></a>' +
+      '<div class="hname"><h1>Вельма</h1><small>Гримуар-энциклопедия' + (V.reader ? '' : ' автора') + (V.preview ? ' · глазами читателя' : '') + '</small></div></div>' +
+      '<div class="hpanel"><div class="seals">' + V.THEMES.map(t => '<button class="seal" data-act="theme" data-t="' + t[0] + '" title="' + esc(t[1]) + '" aria-label="' + esc(t[1]) + '"><img src="' + t[2] + '" alt=""></button>').join('') + '</div>' +
+      '<div class="hs"><input id="hq" type="search" placeholder="Поиск по Гримуару…" autocomplete="off" enterkeyhint="search"><button type="button" class="xq" id="hqx" data-act="hqx" aria-label="Очистить">✕</button></div></div>';
+    V.applyTheme(V.theme());
+  }
+
+  /* ---------- маршрутизация ---------- */
+  function parseHash() {
+    const h = (location.hash || '#/').replace(/^#\/?/, ''); const q = h.split('?'); const p = q[0].split('/');
+    return { name: p[0] || 'home', a: decodeURIComponent(p[1] || ''), b: decodeURIComponent(p[2] || ''), q: new URLSearchParams(q[1] || '') };
+  }
+  V.go = function (h) { if (location.hash === h) render(); else location.hash = h; };
+  function crumbs(r) {
+    let id = null;
+    if (r.name === 'f' || r.name === 'c') id = r.a;
+    if (!id) return r.name === 'home' ? '' : '<div class="crumbs"><a href="#/">⌂ В начало</a></div>';
+    const path = V.pathOf(id);
+    let h = '<a class="home" href="#/">⌂ В начало</a>';
+    path.forEach((n, i) => { h += '<span class="sep">›</span>' + (i === path.length - 1 ? '<b>' + esc(n.title) + '</b>' : '<a href="#/f/' + n.id + '">' + esc(n.title) + '</a>'); });
+    return '<div class="crumbs">' + h + '<span class="floor">Этаж ' + path.length + '</span></div>';
+  }
+  function render() {
+    if (!V.DB) return;
+    const r = parseHash(); const view = $('#view');
+    const fn = V.routes[r.name] || V.routes.home;
+    $('#crumbs').innerHTML = crumbs(r);
+    let html = '';
+    try { html = fn(r); } catch (e) { console.error(e); html = '<div class="box err">Ошибка показа: ' + esc(e.message) + '</div>'; }
+    view.innerHTML = html;
+    if (V._skipHist) V._skipHist = false; else { const hh = location.hash || '#/'; if (V.hist[V.hist.length - 1] !== hh) V.hist.push(hh); if (V.hist.length > 80) V.hist.shift(); }
+    if (V.onRoute) V.onRoute(r);
+    view.classList.remove('flip'); void view.offsetWidth; view.classList.add('flip');
+    window.scrollTo(0, 0);
+    if (V.after && V.after[r.name]) V.after[r.name](r);
+    V.closeTip();
+  }
+  V.render = render;
+  window.addEventListener('hashchange', render);
+
+  /* ---------- плашки ---------- */
+  V.tile = function (n, opt) {
+    opt = opt || {}; const real = V.target(n); if (!real) return '';
+    if (real.kind === 'card' && !V.isVisible(real)) return '';
+    if (real.kind === 'folder' && !V.hasVisible(real)) return '';
+    const isP = n.kind === 'portal';
+    const href = (real.kind === 'folder' ? '#/f/' : '#/c/') + real.id;
+    const cnt = real.kind === 'folder' ? V.kids(real.id).filter(k => { const t = V.target(k); return t && (t.kind === 'folder' ? V.hasVisible(t) : V.isVisible(t)); }).length : 0;
+    return '<a class="tile' + (opt.big ? ' big' : '') + (real.kind === 'folder' ? ' fold' : '') + '" href="' + href + '">' +
+      '<span class="ti">' + esc(real.icon || (real.kind === 'folder' ? '📁' : '📜')) + '</span>' +
+      '<span class="tx"><b>' + esc(real.title) + '</b><small>' + esc(real.desc || '') + '</small>' +
+      '<span class="bd">' + (isP ? '<i class="bg portal">🔗 портал</i>' : '') + (real.draft ? '<i class="bg draft">черновик</i>' : '') + (real.kind === 'folder' && cnt ? '<i class="bg">' + cnt + ' внутри</i>' : '') + (real.sys && !V.reader ? '<i class="bg sys">игра</i>' : '') + '</span></span><i class="chev">›</i></a>';
+  };
+
+  /* ---------- главная (этаж 0) ---------- */
+  V.routes.home = function () {
+    const pil = PILLARS.map(p => V.tile(V.node(p[0]), { big: true })).join('');
+    const n = V.nodes().filter(x => x.kind === 'card' && V.isVisible(x)).length;
+    return '<div class="floor0"><div class="fl">Этаж 0 · Главная страница Гримуара</div><div class="pillars">' + pil + '</div>' +
+      '<h2 class="sec">Свитки автора</h2><div class="scrolls">' +
+      '<a class="mini" href="#/map">🗺️<b>Атлас</b><small>Карта земель</small></a>' +
+      '<a class="mini" href="#/laws">⚖️<b>Законы и Табу</b><small>свиток запретов</small></a>' +
+      '<a class="mini" href="#/time">⏳<b>Хронология Эпох</b><small>лента саги</small></a>' +
+      '<a class="mini" href="#/dict">🔤<b>А–Я · Словарь</b><small>термины мира</small></a></div>' +
+      '<p class="muted center">В Гримуаре ' + n + ' ' + (V.reader ? 'статей' : 'карточек') + '. Откройте столп, чтобы спуститься на этаж ниже.</p></div>';
+  };
+
+  /* ---------- папка (этаж N) ---------- */
+  V.routes.f = function (r) {
+    const f = V.node(r.a); if (!f || f.kind !== 'folder') return '<div class="box">Раздел не найден.</div>';
+    const kids = V.kids(f.id).map(k => V.tile(k)).join('');
+    let h = '<div class="ftitle"><span class="ti">' + esc(f.icon || '📁') + '</span><div><h2>' + esc(f.title) + '</h2><p class="muted">' + esc(f.desc || '') + '</p></div></div>';
+    if (V.canEdit()) h += '<div class="tools"><button data-act="newfolder" data-id="' + f.id + '">＋ Раздел</button><button data-act="newcard" data-id="' + f.id + '">＋ Карточка</button><button data-act="portaladd" data-id="' + f.id + '">🔗 Плашка-портал</button>' +
+      (f.parent !== 'root' || true ? '<button data-act="movebranch" data-id="' + f.id + '">⤴ Перенести ветку</button>' : '') + '<button data-act="editfolder" data-id="' + f.id + '">✏️ Изменить</button><button data-act="exportbranch" data-id="' + f.id + '">⬇ .txt</button><button data-act="pubbranch" data-id="' + f.id + '" data-v="1">🌐 Опубликовать всё</button><button data-act="pubbranch" data-id="' + f.id + '" data-v="0">📝 В черновики</button></div>';
+    h += '<div class="tiles">' + (kids || '<div class="empty">Здесь пока пусто.' + (V.canEdit() ? ' Добавьте раздел или карточку.' : '') + '</div>') + '</div>';
+    return h;
+  };
+  V.canEdit = () => !V.reader && !V.preview;
+
+  /* ---------- карточка ---------- */
+  const FACE = {};
+  V.routes.c = function (r) {
+    const n = V.node(r.a); if (!n || n.kind !== 'card') return '<div class="box">Карточка не найдена.</div>';
+    if (!V.isVisible(n)) return '<div class="box">Эта статья ещё не опубликована автором.</div>';
+    const tpl = V.TPL[n.tpl] || V.TPL[2], fc = FACE[n.id] || '';
+    const f = n.fields || {};
+    let h = '<article class="dos" data-face="' + fc + '"><header class="dh"><span class="ti big">' + esc(n.icon || '📜') + '</span><div><h2>' + esc(n.title) + '</h2><div class="meta"><i class="bg tpl">' + tpl.icon + ' ' + esc(tpl.name) + '</i> ' +
+      (n.draft ? '<i class="bg draft">Черновик</i>' : '<i class="bg ok">Опубликовано</i>') + (n.sys && !V.reader && !V.preview ? ' <i class="bg sys">Системный параметр</i>' : '') + '</div></div></header>';
+    if (n.desc) h += '<p class="lead">' + esc(n.desc) + '</p>';
+    // трёхпозиционный переключатель фаз
+    h += '<div class="faces" role="group" aria-label="Как меняется объект по фазам">' + V.FACES.map(x => '<button data-act="face" data-id="' + n.id + '" data-f="' + x[0] + '" class="' + (fc === x[0] ? 'on' : '') + '">' + x[2] + ' ' + x[1] + '</button>').join('') + '</div>';
+    if (fc) {
+      const t = (n.faces || {})[fc];
+      h += '<div class="facebox f-' + fc + '"><b>' + V.FACES.find(x => x[0] === fc)[1] + '</b>' + (t ? '<p>' + esc(t) + '</p>' : '<p class="muted">Для этой фазы автор ещё ничего не записал.</p>') + '</div>';
+    }
+    if (n.gallery && n.gallery.length) h += '<div class="gal">' + n.gallery.map((g, i) => '<img src="' + g + '" data-act="zoom" alt="Иллюстрация ' + (i + 1) + '">').join('') + '</div>';
+    if (n.body) h += '<div class="body">' + V.fmt(n.body, n.id) + '</div>';
+    // поля шаблона
+    let rows = '';
+    tpl.fields.forEach(fd => {
+      if (fd[2] === 'act') {
+        rows += '<div class="fr"><span>Активность по Ликам</span><em>' + V.FACES.map((x, i) => x[2] + ' ' + x[1].replace(' Лик', '') + ': ' + esc(f[['actL', 'actD', 'actN'][i]] || '—')).join(' · ') + '</em></div>';
+      } else if (fd[2] === 'pin' || fd[2] === 'area') {
+        if (fd[2] === 'area' || (f[fd[0]])) { const v = f[fd[0]]; if (v) rows += '<div class="fr"><span>' + esc(fd[1]) + '</span><em>' + esc(v) + '</em></div>'; }
+      } else if (f[fd[0]]) rows += '<div class="fr"><span>' + esc(fd[1]) + '</span><em>' + esc(f[fd[0]]) + '</em></div>';
+    });
+    (n.extra || []).forEach(e => { if (e.k || e.v) rows += '<div class="fr"><span>' + esc(e.k) + '</span><em>' + esc(e.v) + '</em></div>'; });
+    if (rows) h += '<div class="fields">' + rows + '</div>';
+    if (n.tpl === 4 && n.floors && n.floors.length) {
+      h += '<h4 class="hh">Поэтажная схема</h4><div class="floors">' + n.floors.slice().reverse().map((fl, i) => '<div class="flr"><span class="fn">' + esc(fl.n) + '</span><span class="ft">' + esc(fl.text) + '</span></div>').join('') + '</div>';
+    }
+    if (n.tabu && n.tabu.trim()) h += '<h4 class="hh">Запреты и табу</h4><ul class="tabu">' + n.tabu.split('\n').filter(x => x.trim()).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+    if (n.tags && n.tags.length) h += '<h4 class="hh">Связи и теги</h4><div class="chips">' + n.tags.map(t => { const c = V.byTitle(t); return c ? '<a class="chip lnk" href="#/c/' + c.id + '">' + esc(c.icon || '') + ' ' + esc(c.title) + '</a>' : '<a class="chip" href="#/search/' + encodeURIComponent(t) + '">#' + esc(t) + '</a>'; }).join('') + '</div>';
+    // на карте
+    const feats = V.DB.atlas.feats.filter(x => x.card === n.id);
+    if (feats.length) { const mp = feats[0].map; h += '<a class="onmap" href="#/map/' + mp + '?card=' + n.id + '">🗺️ Показать на карте (' + feats.length + ')</a>'; }
+    // порталы
+    const por = V.nodes().filter(p => p.kind === 'portal' && p.target === n.id);
+    if (por.length) h += '<p class="muted">🔗 Показана также в: ' + por.map(p => { const pf = V.node(p.parent); return pf ? '<a href="#/f/' + pf.id + '">' + esc(pf.title) + '</a>' : ''; }).join(', ') + '</p>';
+    // где ещё упоминается
+    const mn = V.mentions(n);
+    h += '<h4 class="hh">Где ещё упоминается</h4>' + (mn.length ? '<div class="chips">' + mn.map(c => '<a class="chip" href="#/c/' + c.id + '">' + esc(c.icon || '') + ' ' + esc(c.title) + '</a>').join('') + '</div>' : '<p class="muted">Пока нигде.</p>');
+    // действия
+    const pinned = V.DB.settings.pinned.includes(n.id);
+    h += '<div class="tools bottom"><button data-act="pinadd" data-id="' + n.id + '">' + (pinned ? '📌 Убрать из подборки' : '📌 В подборку главы') + '</button>';
+    if (V.canEdit()) h += '<a class="btn" href="#/e/' + n.id + '">✏️ Править</a><button data-act="portalto" data-id="' + n.id + '">🔗 Показать ещё в разделе…</button><button data-act="movecard" data-id="' + n.id + '">⤴ Перенести</button><button class="danger" data-act="delnode" data-id="' + n.id + '">🗑 Удалить</button>';
+    h += '</div></article>';
+    return h;
+  };
+  V.A.face = el => { const id = el.dataset.id, f = el.dataset.f; FACE[id] = FACE[id] === f ? '' : f; render(); };
+  V.A.zoom = el => { V.sheet('<img class="zoomimg" src="' + el.src + '" alt="">', 'zoom'); };
+
+  /* ---------- подсказки ---------- */
+  V.closeTip = () => { const t = $('#tip'); if (t) t.classList.remove('on'); };
+  V.A.tip = (el, ev) => {
+    const t = $('#tip'); const c = el.dataset.card;
+    t.innerHTML = '<b>' + esc(el.dataset.t) + '</b><p>' + esc(el.dataset.def || 'Описание ещё не записано.') + '</p>' + (c ? '<a href="#/c/' + c + '">Открыть карточку ›</a>' : '');
+    const r = el.getBoundingClientRect(); t.classList.add('on');
+    const w = Math.min(300, window.innerWidth - 20); t.style.maxWidth = w + 'px';
+    let x = Math.max(10, Math.min(window.innerWidth - w - 10, r.left)); let y = r.bottom + 8 + window.scrollY;
+    if (r.bottom + 140 > window.innerHeight) y = r.top - t.offsetHeight - 8 + window.scrollY;
+    t.style.left = x + 'px'; t.style.top = y + 'px'; ev.stopPropagation();
+  };
+
+  /* ---------- окно-лист ---------- */
+  V.sheet = function (html, cls) {
+    let s = $('#sheet'); s.className = 'on ' + (cls || '');
+    s.innerHTML = '<div class="shb"><button class="shx" data-act="sheetx" aria-label="Закрыть">✕</button><div class="shc">' + html + '</div></div>';
+    document.body.classList.add('noscroll');
+  };
+  V.sheetClose = function () { const s = $('#sheet'); s.className = ''; s.innerHTML = ''; document.body.classList.remove('noscroll'); };
+  V.A.sheetx = () => V.sheetClose();
+  V.toast = function (m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(V._tt); V._tt = setTimeout(() => t.classList.remove('on'), 2600); };
+
+  /* ---------- клики ---------- */
+  document.addEventListener('click', ev => {
+    const el = ev.target.closest('[data-act]');
+    if (el && V.A[el.dataset.act]) { if (el.tagName === 'A' && el.dataset.act !== 'tip') ev.preventDefault(); V.A[el.dataset.act](el, ev); return; }
+    if (!ev.target.closest('#tip')) V.closeTip();
+    if (ev.target.id === 'sheet') V.sheetClose();
+  });
+
+  /* ---------- вход автора по ПИН-коду (v1.0.1) ---------- */
+  async function pbk(pw, salt, iters) {
+    if (!(window.crypto && crypto.subtle)) throw new Error('Для проверки ПИН-кода нужен защищённый адрес (https или localhost).');
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: iters }, k, 256);
+    return Array.prototype.map.call(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
+  }
+  V.mkHash = async pw => { const salt = uid('s'); return { salt, iters: 120000, hash: await pbk(pw, salt, 120000) }; };
+  V.chkHash = async (pw, rec) => (await pbk(pw, rec.salt, rec.iters)) === rec.hash;
+  V.authRec = () => V.CFG['хэшПароля'] || (function () { try { return JSON.parse(LS.get('velma.pw', 'null')); } catch (e) { return null; } })();
+  V.setPw = async function (pw) {
+    const rec = await V.mkHash(pw); LS.set('velma.pw', JSON.stringify(rec));
+    if (V.server) { try { await fetch('/__setpw', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) }); V.CFG['хэшПароля'] = rec; } catch (e) { } }
+  };
+  V.hasSession = () => LS.get('velma.sess', '0') === '1';
+  V.isAuthorDevice = () => LS.get('velma.author', '0') === '1';
+  V.startSession = () => { LS.set('velma.sess', '1'); LS.set('velma.author', '1'); };
+  V.endSession = () => { LS.set('velma.sess', '0'); };
+  /* окно ввода (или создания) ПИН-кода; cb вызывается после успешного входа */
+  V.askPin = function (cb) {
+    const rec = V.authRec();
+    V.sheet('<h3>✒️ ' + (rec ? 'ПИН-код автора' : 'Создайте ПИН-код автора') + '</h3>' + (rec ? '' : '<p class="muted small">4–10 цифр. Он нужен, чтобы посторонние не могли править ваш мир на этом телефоне. Сессия запомнится на устройстве.</p>') +
+      '<input id="apin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="ПИН-код">' + (rec ? '' : '<input id="apin2" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Повторите ПИН-код">') +
+      '<div id="aerr" class="err hide"></div><button class="btn pri" id="ago">' + (rec ? 'Войти' : 'Создать и войти') + '</button>', 'small');
+    const err = m => { const e = $('#aerr'); e.textContent = m; e.classList.remove('hide'); };
+    const go = async () => {
+      const pin = $('#apin').value.trim();
+      try {
+        if (rec) { if (!(await V.chkHash(pin, rec))) return err('Неверный ПИН-код.'); }
+        else { if (!/^\d{4,10}$/.test(pin)) return err('ПИН-код — от 4 до 10 цифр.'); if (pin !== $('#apin2').value.trim()) return err('ПИН-коды не совпали.'); await V.setPw(pin); }
+      } catch (e) { return err(e.message); }
+      V.startSession(); V.sheetClose(); cb();
+    };
+    $('#ago').onclick = go; $('#apin').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); setTimeout(() => $('#apin') && $('#apin').focus(), 60);
+  };
+  /* вход в Мастерскую: из «☰ Ещё» или по удержанию версии */
+  V.openMaster = function () {
+    if (V.hasSession() && !V.reader) { V.go('#/master'); return; }
+    V.askPin(() => { sessionStorage.setItem('velma.gomaster', '1'); location.reload(); });
+  };
+  function closedScreen() {
+    $('#lock').className = 'on';
+    $('#lock').innerHTML = '<div class="lk"><img class="lkimg" src="img/splash.jpg" alt="Вельма"><h2>Гримуар пока закрыт</h2><p class="muted">Автор ещё не открыл мир для читателей.</p><button class="btn ghost" id="lkm">✒️ Я автор — войти</button></div>';
+    $('#lkm').onclick = () => V.askPin(() => { sessionStorage.setItem('velma.gomaster', '1'); location.reload(); });
+  }
+  /* удержание 2 секунды на номере версии */
+  function bindVersion() {
+    const v = $('#ver'); let t = null;
+    const start = () => { clearTimeout(t); t = setTimeout(() => { t = null; V.openMaster(); }, 2000); };
+    const stop = () => { clearTimeout(t); t = null; };
+    v.addEventListener('pointerdown', start); ['pointerup', 'pointerleave', 'pointercancel'].forEach(x => v.addEventListener(x, stop));
+    v.addEventListener('contextmenu', e => e.preventDefault());
+    v.textContent = V.VERSION;
+  }
+
+  /* ---------- запуск ---------- */
+  async function fetchJson(u) { try { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) return null; return await r.json(); } catch (e) { return null; } }
+  V.boot = async function () {
+    bindVersion(); V.applyTheme(V.theme());
+    if (!sessionStorage.getItem('velma.splash')) {
+      sessionStorage.setItem('velma.splash', '1'); const sp = $('#splash'); if (sp) { sp.classList.add('on'); setTimeout(() => sp.classList.remove('on'), 1300); }
+    }
+    V.CFG = (await fetchJson('config.json')) || {};
+    const ping = await fetchJson('__ping'); V.server = !!(ping && ping.ok);
+    if (V.server) { const c2 = await fetchJson('__cfg'); if (c2) V.CFG = Object.assign(V.CFG, c2); }
+    const pub = await fetchJson('world_public.json'); V.pubWorld = pub && pub.nodes ? pub : null;
+    const pubOn = !!(V.pubWorld && V.pubWorld['режим'] === 'public');
+    if (V.hasSession()) {
+      let local = await kvGet('db'), srv = null;
+      if (V.server) { const r = await fetchJson('__db'); if (r && r.ok && r.db) srv = r.db; }
+      const best = [local, srv].filter(Boolean).sort((a, b) => (b.rev || 0) - (a.rev || 0))[0];
+      V.DB = fixDB(best || newDB());
+      if (!best) await V.saveNow();
+    } else if (pubOn) { V.reader = true; V.DB = fixDB(JSON.parse(JSON.stringify(V.pubWorld))); }
+    else { closedScreen(); return; }
+    $('#lock').className = ''; $('#lock').innerHTML = '';
+    drawHeader(); if (V.navInit) V.navInit(); render();
+    if (sessionStorage.getItem('velma.gomaster')) { sessionStorage.removeItem('velma.gomaster'); V.go('#/master'); }
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
+  };
+  V.fetchJson = fetchJson; V.fixDB = fixDB; V.newDB = newDB;
+})(window.V);
