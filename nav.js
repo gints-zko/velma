@@ -1,10 +1,10 @@
-/* Вельма v1.0.1 — нижний бар из 5 вкладок, сворачиваемая шапка, «← Назад», «↑ Наверх», вкладка «☰ Ещё». */
+/* Вельма v1.0.3 — нижний бар из 5 вкладок, шапка (сворачивается ТОЛЬКО кнопкой 🔼/🔽), «← Назад», «↑ Наверх», вкладка «☰ Ещё». */
 (function (V) {
   'use strict';
   const { $, $$, esc } = V;
   const TABS = [['home', '🏠', 'Главная'], ['map', '🗺️', 'Атлас'], ['dict', '📖', 'Словарь'], ['pick', '📌', 'Подборка'], ['more', '☰', 'Ещё']];
   const tabOf = r => ({ home: 'home', f: 'home', c: 'home', e: 'home', search: 'home', map: 'map', dict: 'dict', more: 'more', master: 'more', newrec: 'more', laws: 'more', time: 'more' }[r.name] || 'home');
-  let man = null, last = 0;
+  let hid = false; try { hid = localStorage.getItem('velma.hdr') === '1'; } catch (e) { }
 
   V.navInit = function () {
     $('#tabs').innerHTML = TABS.map(t => '<button data-act="tab" data-t="' + t[0] + '" id="tab_' + t[0] + '"><i>' + t[1] + '</i><span>' + t[2] + '</span></button>').join('');
@@ -13,24 +13,20 @@
     hq.addEventListener('input', () => { x.classList.toggle('on', !!hq.value); clearTimeout(V._hq); V._hq = setTimeout(() => { const q = hq.value.trim(); if (q.length > 1) { V._skipHist = false; history.replaceState(null, '', '#/search/' + encodeURIComponent(q)); V._skipHist = true; V.render(); } }, 300); });
     hq.addEventListener('keydown', e => { if (e.key === 'Enter') { hq.blur(); } });
     window.addEventListener('scroll', onScroll, { passive: true });
-    setHdr();
+    setHdr(hid);
   };
   V.onRoute = function (r) {
-    man = null; setHdr(); last = 0;
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tabOf(r)));
     const hq = $('#hq'); if (hq && r.name === 'search') { hq.value = r.a || ''; $('#hqx').classList.toggle('on', !!hq.value); }
   };
-  function hidden() { return $('#hdr').classList.contains('hid'); }
   function setHdr(hide) {
-    const h = $('#hdr'); if (hide === undefined) hide = man === 'closed';
-    h.classList.toggle('hid', !!hide); $('#hdrTog').textContent = hide ? '🔽' : '🔼'; $('#hdrTog').setAttribute('aria-label', hide ? 'Показать шапку и поиск' : 'Свернуть шапку');
+    hid = !!hide; $('#hdr').classList.toggle('hid', hid);
+    const t = $('#hdrTog'); t.textContent = hid ? '🔽' : '🔼'; t.setAttribute('aria-label', hid ? 'Показать шапку и поиск' : 'Свернуть шапку');
+    try { localStorage.setItem('velma.hdr', hid ? '1' : '0'); } catch (e) { }
   }
-  function onScroll() {
-    const y = window.scrollY, tt = $('#totop'); tt.classList.toggle('show', y > 400);
-    if (man === null) { if (y > last && y > 90) setHdr(true); else if (y < last - 6 || y < 10) setHdr(false); }
-    last = y;
-  }
-  V.A.hdrtog = () => { man = hidden() ? 'open' : 'closed'; setHdr(man === 'closed'); };
+  /* прокрутка больше НЕ трогает шапку — только показ кнопки «↑ Наверх» */
+  function onScroll() { $('#totop').classList.toggle('show', window.scrollY > 400); }
+  V.A.hdrtog = () => setHdr(!hid);
   V.A.totop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
   V.A.hqx = () => { const q = $('#hq'); q.value = ''; $('#hqx').classList.remove('on'); q.focus(); };
   V.A.back = () => {
