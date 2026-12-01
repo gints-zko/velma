@@ -1,4 +1,4 @@
-/* Вельма v1.0.1 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
+/* Вельма v1.0.3 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
 (function (V) {
   'use strict';
   const { $, $$, esc } = V;
@@ -21,10 +21,11 @@
     const night = V.LS.get('velma.night', '0') === '1';
     let h = '<h2>✒️ Мастерская автора</h2>' +
       '<div class="bigbtns"><button class="big" data-act="backup">💾 Сохранить резервную копию книги</button>' +
-      '<label class="big filebtn">📂 Загрузить из копии<input type="file" id="restf" accept=".json,application/json"></label></div>' +
+      '<label class="big filebtn">📂 Загрузить из копии<input type="file" id="restf" accept=".json,application/json"></label>' +
+      '<button class="big" data-act="cloudpush">☁️ Сохранить книгу в облако</button><button class="big" data-act="cloudpull">📥 Загрузить свежую книгу из облака</button></div><div id="cloudnote"></div><div id="tgbox"></div>' +
       '<p class="muted small' + (stale ? ' warn' : '') + '">Последняя копия: ' + ago(last) + (stale ? ' — сохраните новую, чтобы не потерять записи.' : '.') + ' Записей: ' + cards.length + ', черновиков: ' + dr + '.</p>' +
       '<button class="big pri" data-act="newrec">➕ Новая запись в гримуар</button>' +
-      '<div class="tools"><button data-act="authorguide">✍️ Руководство автора</button><button data-act="preview">👁 Глазами читателя</button><button data-act="night">' + (night ? '☀ Выключить' : '🌘 Включить') + ' «Ночь Безлика»</button><button data-act="chpin">🔑 Сменить ПИН</button><button data-act="logout">🚪 Выйти</button></div>' +
+      '<div class="tools"><button data-act="authorguide">✍️ Руководство автора</button><button data-act="preview">👁 Глазами читателя</button><button data-act="night">' + (night ? '☀ Выключить' : '🌘 Включить') + ' «Ночь Безлика»</button><button data-act="logout">🚪 Выйти</button></div>' +
       '<h3 class="hh">Все записи</h3><input id="mq" placeholder="Найти запись…" autocomplete="off"><div class="tools"><button data-act="mflt" data-f="all" class="on">Все</button><button data-act="mflt" data-f="dr">Только черновики</button></div><div id="mlist"></div>';
     return h;
   };
@@ -46,6 +47,7 @@
     const m = $('#mlist'); if (!m) return; flt = 'all'; m.innerHTML = listHtml();
     $('#mq').oninput = () => { m.innerHTML = listHtml(); };
     const f = $('#restf'); if (f) f.onchange = () => restore(f.files[0]);
+    autoCheck();
   };
   V.A.mflt = el => { flt = el.dataset.f; $$('[data-act=mflt]').forEach(b => b.classList.toggle('on', b === el)); $('#mlist').innerHTML = listHtml(); };
   V.A.mmove = el => {
@@ -121,13 +123,64 @@
   V.A.recdraft = () => makeCard(true);
   V.A.reccancel = () => { REC = null; V.go('#/master'); };
 
-  /* ---------- ПИН, выход ---------- */
-  V.A.chpin = () => {
-    V.sheet('<h3>🔑 Новый ПИН-код</h3><input id="np1" type="password" inputmode="numeric" placeholder="Новый ПИН (4–10 цифр)"><input id="np2" type="password" inputmode="numeric" placeholder="Повторите"><div id="aerr" class="err hide"></div><button class="btn pri" id="npok">Сменить</button>', 'small');
-    $('#npok').onclick = async () => {
-      const a = $('#np1').value.trim(), e = $('#aerr'); if (!/^\d{4,10}$/.test(a) || a !== $('#np2').value.trim()) { e.textContent = 'ПИН — 4–10 цифр, оба поля одинаковы.'; e.classList.remove('hide'); return; }
-      await V.setPw(a); V.sheetClose(); V.toast('ПИН-код изменён');
-    };
-  };
+
+  /* ---------- облако: телефон ↔ Google Таблица ↔ ноутбук ---------- */
+  async function gw(br, payload) {
+    let r;
+    try { r = await fetch(br.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ master: br.key }, payload)) }); }
+    catch (e) { throw new Error('нет связи с облаком — проверьте интернет'); }
+    let d; try { d = await r.json(); } catch (e) { throw new Error('шлюз ответил не по формату — проверьте развёртывание скрипта'); }
+    if (!d.ok) throw new Error(d.error || 'шлюз отказал');
+    return d;
+  }
+  V.A.cloudpush = () => V.needBridge(async br => {
+    try {
+      V.toast('Проверяю облако…'); const meta = await gw(br, { action: 'meta' });
+      const doPush = async () => { await V.saveNow(); const d = await gw(br, { action: 'push', db: JSON.stringify(V.DB), rev: V.DB.rev }); V.toast('Книга в облаке ☁️ (' + Math.round(JSON.stringify(V.DB).length / 1024) + ' КБ)'); };
+      if (meta.rev && meta.rev > (V.DB.rev || 0)) {
+        V.sheet('<h3>☁️ В облаке более свежая книга</h3><p>Если сохранить сейчас, облачная версия будет заменена вашей.</p><div class="tools"><button class="btn pri" id="cok">Всё равно сохранить</button><button class="btn ghost" data-act="sheetx">Отмена</button></div>', 'small');
+        $('#cok').onclick = async () => { V.sheetClose(); try { await doPush(); } catch (e) { V.toast('Не удалось: ' + e.message); } };
+      } else await doPush();
+    } catch (e) { V.toast('Не удалось: ' + e.message); }
+  });
+  V.A.cloudpull = () => V.needBridge(async br => {
+    try {
+      V.toast('Загружаю из облака…'); const d = await gw(br, { action: 'pull' });
+      if (!d.db) return V.toast('В облаке ещё нет книги — сначала сохраните её с другого устройства');
+      const db = JSON.parse(d.db), cnt = Object.values(db.nodes || {}).filter(n => n.kind === 'card').length;
+      V.sheet('<h3>📥 Заменить книгу облачной?</h3><p>В облачной книге записей: <b>' + cnt + '</b>. Текущая книга на этом устройстве будет заменена.</p><div class="tools"><button class="btn pri" id="pok">Да, заменить</button><button class="btn ghost" data-act="sheetx">Отмена</button></div>', 'small');
+      $('#pok').onclick = async () => { V.DB = V.fixDB(db); await V.saveNow(); V.sheetClose(); V.toast('Свежая книга загружена'); setTimeout(() => location.reload(), 500); };
+    } catch (e) { V.toast('Не удалось: ' + e.message); }
+  });
+  /* заметки и фото-референсы из Telegram → только в «Пока в черновиках» (необязательная функция) */
+  V.A.tgpull = () => V.needBridge(async br => {
+    try {
+      V.toast('Забираю заметки…'); const d = await gw(br, { action: 'drafts' });
+      if (d.tg === false) return V.toast('Telegram отключён (по желанию)');
+      const rows = d.drafts || []; if (!rows.length) return V.toast('Новых заметок нет');
+      const s = secBy('draft'); let ph = 0;
+      rows.forEach(r => {
+        const id = uid('c'), text = String(r.text || ''), title = (text.trim().split('\n')[0] || 'Заметка ' + (r.date || '')).slice(0, 60), gal = r.photo ? [r.photo] : []; ph += gal.length;
+        V.DB.nodes[id] = { id, kind: 'card', tpl: 2, parent: s[2], ord: nextOrd(s[2]), title, icon: '✉️', desc: text.slice(0, 90), body: text, fields: {}, extra: [], gallery: gal, faces: { l: '', d: '', n: '' }, draft: true, sys: false, sysJson: '', tabu: '', alias: [], floors: [], term: '', tags: ['Telegram'], mt: Date.now() };
+      });
+      V.save(); await V.saveNow();
+      await gw(br, { action: 'draftsDone', ids: rows.map(r => r.row) });
+      V.toast('Принято заметок: ' + rows.length + (ph ? ', фото: ' + ph : '') + ' — в «Пока в черновиках»');
+      if (location.hash.startsWith('#/master')) V.render();
+    } catch (e) { V.toast('Не удалось: ' + e.message); }
+  });
+  /* автопроверка при входе в Мастерскую (если мост уже открыт ПИН-кодом) */
+  async function autoCheck() {
+    const note = $('#cloudnote'); if (!note || !V.BRIDGE) return;
+    const br = V.bridge(); if (!br) { note.innerHTML = '<p class="muted small">☁️ Облако подключено. Нажмите кнопку облака и введите ПИН — книга сверится с облаком.</p>'; return; }
+    try {
+      const meta = await gw(br, { action: 'meta' });
+      if (meta.tg) $('#tgbox').innerHTML = '<button class="big" data-act="tgpull">📨 Забрать заметки из Telegram</button>';
+      if (meta.rev && meta.rev > (V.DB.rev || 0)) note.innerHTML = '<div class="box">☁️ В облаке есть более свежая книга. <button class="btn pri" data-act="cloudpull">Загрузить</button></div>';
+      else note.innerHTML = '<p class="muted small">☁️ Книга на этом устройстве не старше облачной.</p>';
+    } catch (e) { note.innerHTML = '<p class="muted small warn">☁️ Облако не ответило: ' + esc(e.message) + '</p>'; }
+  }
+
+  /* ---------- выход ---------- */
   V.A.logout = () => { V.endSession(); sessionStorage.removeItem('velma.gomaster'); location.hash = '#/'; location.reload(); };
 })(window.V);
