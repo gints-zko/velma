@@ -3,7 +3,7 @@
 window.V = window.V || {};
 (function (V) {
   'use strict';
-  V.VERSION = 'v1.0.1';
+  V.VERSION = 'v1.0.3';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -350,40 +350,64 @@ window.V = window.V || {};
     if (ev.target.id === 'sheet') V.sheetClose();
   });
 
-  /* ---------- вход автора по ПИН-коду (v1.0.1) ---------- */
+  /* ---------- вход автора по ПИН-коду (v1.0.3) ---------- */
   async function pbk(pw, salt, iters) {
     if (!(window.crypto && crypto.subtle)) throw new Error('Для проверки ПИН-кода нужен защищённый адрес (https или localhost).');
     const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
     const b = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: iters }, k, 256);
     return Array.prototype.map.call(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
   }
-  V.mkHash = async pw => { const salt = uid('s'); return { salt, iters: 120000, hash: await pbk(pw, salt, 120000) }; };
   V.chkHash = async (pw, rec) => (await pbk(pw, rec.salt, rec.iters)) === rec.hash;
-  V.authRec = () => V.CFG['хэшПароля'] || (function () { try { return JSON.parse(LS.get('velma.pw', 'null')); } catch (e) { return null; } })();
-  V.setPw = async function (pw) {
-    const rec = await V.mkHash(pw); LS.set('velma.pw', JSON.stringify(rec));
-    if (V.server) { try { await fetch('/__setpw', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rec) }); V.CFG['хэшПароля'] = rec; } catch (e) { } }
-  };
+  /* хэш ПИН-кода задаёт только владелец (Пульт → author_auth.json); в браузере ПИН создать нельзя */
+  V.authRec = () => (V.AUTH && V.AUTH.hash && V.AUTH.salt) ? V.AUTH : null;
   V.hasSession = () => LS.get('velma.sess', '0') === '1';
   V.isAuthorDevice = () => LS.get('velma.author', '0') === '1';
   V.startSession = () => { LS.set('velma.sess', '1'); LS.set('velma.author', '1'); };
-  V.endSession = () => { LS.set('velma.sess', '0'); };
-  /* окно ввода (или создания) ПИН-кода; cb вызывается после успешного входа */
-  V.askPin = function (cb) {
+  V.endSession = () => { LS.set('velma.sess', '0'); try { sessionStorage.removeItem('velma.br'); } catch (e) { } };
+  /* зашифрованный «мост» к облаку: расшифровывается в браузере только после верного ПИН-кода */
+  const b64 = x => Uint8Array.from(atob(x), c => c.charCodeAt(0));
+  V.unlockBridge = async function (pin) {
+    const b = V.BRIDGE; if (!b) return null;
+    try {
+      const te = new TextEncoder(), sub = crypto.subtle, salt = b64(b.salt), nonce = b64(b.nonce), ct = b64(b.ct), tag = b64(b.tag);
+      const km = await sub.importKey('raw', te.encode(pin), 'PBKDF2', false, ['deriveBits']);
+      const bits = new Uint8Array(await sub.deriveBits({ name: 'PBKDF2', salt, iterations: b.iters, hash: 'SHA-256' }, km, 512));
+      const ek = await sub.importKey('raw', bits.slice(0, 32), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const mk = await sub.importKey('raw', bits.slice(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+      const msg = new Uint8Array(nonce.length + ct.length); msg.set(nonce); msg.set(ct, nonce.length);
+      if (!(await sub.verify('HMAC', mk, tag, msg))) return null;
+      const pt = new Uint8Array(ct.length);
+      for (let i = 0; i * 32 < ct.length; i++) {
+        const blk = new Uint8Array(nonce.length + 4); blk.set(nonce); new DataView(blk.buffer).setUint32(nonce.length, i, false);
+        const ks = new Uint8Array(await sub.sign('HMAC', ek, blk));
+        for (let j = 0; j < 32 && i * 32 + j < ct.length; j++) pt[i * 32 + j] = ct[i * 32 + j] ^ ks[j];
+      }
+      return JSON.parse(new TextDecoder().decode(pt));
+    } catch (e) { return null; }
+  };
+  V.bridge = () => { try { return JSON.parse(sessionStorage.getItem('velma.br') || 'null'); } catch (e) { return null; } };
+  let fails = 0, lockUntil = 0;
+  /* окно ввода ПИН-кода автора: ровно одно поле, создавать ПИН нельзя */
+  V.askPin = function (cb, opt) {
     const rec = V.authRec();
-    V.sheet('<h3>✒️ ' + (rec ? 'ПИН-код автора' : 'Создайте ПИН-код автора') + '</h3>' + (rec ? '' : '<p class="muted small">4–10 цифр. Он нужен, чтобы посторонние не могли править ваш мир на этом телефоне. Сессия запомнится на устройстве.</p>') +
-      '<input id="apin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="ПИН-код">' + (rec ? '' : '<input id="apin2" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="Повторите ПИН-код">') +
-      '<div id="aerr" class="err hide"></div><button class="btn pri" id="ago">' + (rec ? 'Войти' : 'Создать и войти') + '</button>', 'small');
+    if (!rec) { V.sheet('<h3>✒️ Мастерская автора</h3><p class="muted">ПИН-код автора на этом сайте ещё не задан владельцем. Войти пока нельзя.</p><button class="btn ghost" data-act="sheetx">Закрыть</button>', 'small'); return; }
+    V.sheet('<h3>✒️ Введите ПИН-код автора</h3><input id="apin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="ПИН-код"><div id="aerr" class="err hide"></div><button class="btn pri" id="ago">Войти</button>', 'small');
     const err = m => { const e = $('#aerr'); e.textContent = m; e.classList.remove('hide'); };
     const go = async () => {
-      const pin = $('#apin').value.trim();
-      try {
-        if (rec) { if (!(await V.chkHash(pin, rec))) return err('Неверный ПИН-код.'); }
-        else { if (!/^\d{4,10}$/.test(pin)) return err('ПИН-код — от 4 до 10 цифр.'); if (pin !== $('#apin2').value.trim()) return err('ПИН-коды не совпали.'); await V.setPw(pin); }
-      } catch (e) { return err(e.message); }
-      V.startSession(); V.sheetClose(); cb();
+      const pin = $('#apin').value.trim(); if (!pin) return;
+      if (Date.now() < lockUntil) return err('Слишком много попыток. Подождите ' + Math.ceil((lockUntil - Date.now()) / 1000) + ' сек.');
+      let ok = false; try { ok = await V.chkHash(pin, rec); } catch (e) { return err('Не удалось проверить: ' + e.message); }
+      if (!ok) { if (++fails >= 3) { lockUntil = Date.now() + 15000; fails = 0; } return err('Неверный ПИН-код.'); }
+      fails = 0; const br = await V.unlockBridge(pin); if (br) sessionStorage.setItem('velma.br', JSON.stringify(br));
+      if (!(opt && opt.noSession)) V.startSession(); V.sheetClose(); cb(br);
     };
     $('#ago').onclick = go; $('#apin').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); setTimeout(() => $('#apin') && $('#apin').focus(), 60);
+  };
+  /* доступ к облаку: если мост уже открыт — сразу, иначе просим ПИН-код (ПИН нигде не хранится) */
+  V.needBridge = function (cb) {
+    if (!V.BRIDGE) { V.toast('Облако не настроено владельцем (Пульт → «ВСЁ В ОДНОМ»).'); return; }
+    const br = V.bridge(); if (br) return cb(br);
+    V.askPin(b => { if (b) cb(b); else V.toast('Не удалось открыть мост к облаку'); }, { noSession: false });
   };
   /* вход в Мастерскую: из «☰ Ещё» или по удержанию версии */
   V.openMaster = function () {
@@ -415,6 +439,7 @@ window.V = window.V || {};
     V.CFG = (await fetchJson('config.json')) || {};
     const ping = await fetchJson('__ping'); V.server = !!(ping && ping.ok);
     if (V.server) { const c2 = await fetchJson('__cfg'); if (c2) V.CFG = Object.assign(V.CFG, c2); }
+    V.AUTH = await fetchJson('author_auth.json'); V.BRIDGE = await fetchJson('author_bridge.json'); if (!(V.BRIDGE && V.BRIDGE.ct)) V.BRIDGE = null;
     const pub = await fetchJson('world_public.json'); V.pubWorld = pub && pub.nodes ? pub : null;
     const pubOn = !!(V.pubWorld && V.pubWorld['режим'] === 'public');
     if (V.hasSession()) {
