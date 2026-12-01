@@ -103,7 +103,7 @@ body{padding-bottom:62px}
 #hdr{transition:transform .3s ease;will-change:transform}#hdr.hid{transform:translateY(-110%)}
 .hrow{display:flex;align-items:center;gap:10px}.hrow .emb img{height:40px}.hb{width:38px;height:38px;border-radius:50%;padding:0;font-size:1.2rem}
 .hpanel{margin-top:6px}.hs{position:relative;margin-top:6px}.hs input{width:100%;padding-right:34px}.xq{display:none;position:absolute;right:4px;top:50%;transform:translateY(-50%);border:0;background:none;color:inherit}.xq.on{display:block}
-#hdrTog{position:fixed;right:8px;top:8px;z-index:40;width:34px;height:34px;border-radius:50%;padding:0;font-size:1rem;display:none;border:1px solid var(--line);background:var(--bg2);color:var(--ink);box-shadow:var(--sh)}#hdrTog.on{display:block}
+#hdrTog{position:fixed;right:6px;top:6px;z-index:90;width:46px;height:46px;min-width:46px;border-radius:50%;padding:0;font-size:1.35rem;line-height:1;touch-action:manipulation;border:2px solid var(--acc);display:none;border:1px solid var(--line);background:var(--bg2);color:var(--ink);box-shadow:var(--sh)}#hdrTog.on{display:block}
 #tabs{display:none;position:fixed;left:0;right:0;bottom:0;z-index:55;background:linear-gradient(var(--hd1),var(--hd2));border-top:2px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}#tabs.on{display:flex}
 #tabs button{flex:1;background:none;border:0;color:var(--hdt);padding:6px 2px 5px;display:flex;flex-direction:column;align-items:center;gap:1px;opacity:.75;font-size:.68rem}#tabs button i{font-style:normal;font-size:1.25rem;line-height:1}#tabs button.on{opacity:1;font-weight:bold;border-top:3px solid var(--acc);margin-top:-2px}
 #totop{display:none;position:fixed;right:12px;bottom:76px;z-index:54;width:44px;height:44px;border-radius:50%;padding:0;font-size:1.3rem;background:var(--acc2);color:#fff;border:0;box-shadow:var(--sh);opacity:0;pointer-events:none;transition:.25s}#totop.on{display:block}#totop.show{opacity:1;pointer-events:auto}
@@ -115,3 +115,7 @@ body{padding-bottom:62px}
 .mrow{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;background:var(--card);display:flex;flex-direction:column;gap:4px}.mrow .mt{color:var(--ink);text-decoration:none}.mact{display:flex;gap:6px;align-items:center}.mact select{flex:1;min-width:0}
 .tools button.on{background:var(--acc2);color:#fff}.mic{border-radius:50%;width:34px;height:34px;padding:0;margin-left:6px}.mic.on{background:#c0392b;color:#fff}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.chip.on{background:var(--acc2);color:#fff}
+
+/* v1.0.2: резерв справа в шапке под кнопку 🔼/🔽, чтобы ничто её не перекрывало */
+#hdr{padding-right:62px}
+#hdrTog.on{display:flex;align-items:center;justify-content:center}
