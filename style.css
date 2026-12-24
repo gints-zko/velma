@@ -168,3 +168,22 @@ body.scrollmode .dos{font-size:var(--sf,18px);line-height:1.65;color:#2d2113;bac
 .dh>.canseal{flex:0 0 100%}
 .propbox{width:100%;max-width:100%}.propcard{margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg2)}.propcard label{display:block;font-size:.8rem;margin-top:5px}.propcard input:not([type=checkbox]),.propcard select,.propcard textarea{width:100%;max-width:100%;box-sizing:border-box;font:inherit;font-size:.9rem;border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--card);color:var(--ink)}.propcard .chk{font-weight:700}.kai .km.ai.propbox{white-space:normal}
 #updbar{position:fixed;top:8px;left:8px;right:8px;z-index:80;display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:14px;background:#4a2f16;color:#f0d9a0;border:1px solid #cdb584;box-shadow:0 3px 12px rgba(0,0,0,.4);font-size:.9rem}#updbar button{min-height:36px;padding:0 14px;border-radius:10px;border:0;background:#e8b923;color:#33241a;font-weight:700}
+
+/* v1.0.7: компактная свёрнутая шапка и календарь с номерами */
+#hdr.hid{transform:none;display:flex;align-items:center;gap:8px;padding-top:5px;padding-bottom:5px}
+#hdr.hid .hrow{flex:1;min-width:0}#hdr.hid .hname small,#hdr.hid .hs,#hdr.hid .sky{display:none}
+#hdr.hid .hpanel{margin:0;flex:0 0 auto}#hdr.hid .emb img{width:34px;height:34px}#hdr.hid .hname h1{font-size:1.15rem}
+#hdr.hid .seal{width:26px;height:26px}#hdr.hid .hb{width:34px;height:34px}
+.sky .cap{height:30px;border-radius:15px;gap:1px;background:transparent;border:0;overflow:visible}
+.sky .sc{position:relative;border-radius:5px;display:flex;align-items:center;justify-content:center;border:1px solid rgba(0,0,0,.25);box-sizing:border-box}
+.sky .sc b{font:600 7px/1 sans-serif;color:#fff;text-shadow:0 0 2px #000;pointer-events:none;display:none}.sky .sc.light b,.sky .sc.spark b{color:#3a2a00;text-shadow:none}
+.sky .sc.key b,.sky .sc.cur b{display:block}.sky .sc.cur{outline:2px solid #fff;outline-offset:-2px;z-index:1}
+.sky .sc:first-child{border-radius:15px 5px 5px 15px}.sky .sc:last-child{border-radius:5px 15px 15px 5px}
+@media (min-width:520px){.sky .sc b{display:block;font-size:9px}.sky .cap{height:34px}}
+
+#helpmodal{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.62);display:flex;align-items:center;justify-content:center;padding:16px}
+#helpmodal .hm-box{position:relative;width:100%;max-width:420px;max-height:80vh;overflow-y:auto;background:var(--card);color:var(--ink);border:2px solid var(--acc);border-radius:16px;padding:16px 16px 18px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+#helpmodal .hm-h{font:700 1.05rem Georgia,serif;margin:0 40px 8px 0;color:var(--acc)}#helpmodal .hm-t{font-size:.95rem;line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word}
+#helpmodal .hm-x{position:absolute;right:8px;top:8px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--bg2);color:var(--ink);font-size:1rem}
+h2 .velma-help-btn,h3 .velma-help-btn{font-size:12px}.tools .velma-help-btn{align-self:center}
+.cvban{margin:8px 0;padding:9px 11px;border:1px solid #d9a92a;border-left:4px solid #d9a92a;border-radius:10px;background:rgba(232,185,35,.15);font-size:.88rem;overflow-wrap:break-word}

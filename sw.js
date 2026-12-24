@@ -1,6 +1,6 @@
-// config-sync 20261224233844
-/* Вельма v1.0.6.1 — кэш оболочки; запросы к серверу (__*, /pult) и config/world не кэшируются */
-const C='velma-grimuar-v1.0.6.1';
+// config-sync 20261225011818
+/* Вельма v1.0.7 — кэш оболочки; запросы к серверу (__*, /pult) и config/world не кэшируются */
+const C='velma-grimuar-v1.0.7';
 const SHELL=['./','index.html','style.css','core.js','editor.js','tools.js','atlas.js','guide.js','nav.js','master.js','manifest.json','img/emblem_gold.jpg','img/emblem_silver.jpg','img/emblem_fire.jpg','img/splash.jpg','icons/icon-192.png'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>Promise.all(SHELL.map(u=>c.add(u).catch(()=>{})))))});
 self.addEventListener('message',e=>{if(e.data==='skipWaiting')self.skipWaiting()});

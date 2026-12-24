@@ -3,7 +3,7 @@
 window.V = window.V || {};
 (function (V) {
   'use strict';
-  V.VERSION = 'v1.0.6.1';
+  V.VERSION = 'v1.0.7';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -193,7 +193,7 @@ window.V = window.V || {};
       '<div class="hpanel"><div class="seals">' + V.THEMES.map(t => '<button class="seal" data-act="theme" data-t="' + t[0] + '" title="' + esc(t[1]) + '" aria-label="' + esc(t[1]) + '"><img src="' + t[2] + '" alt=""></button>').join('') + '</div>' +
       '<div class="hs"><input id="hq" type="search" placeholder="Поиск по Гримуару…" autocomplete="off" enterkeyhint="search"><button type="button" class="xq" id="hqx" data-act="hqx" aria-label="Очистить">✕</button></div></div>';
     const hp = $('#hdr .hpanel'); if (hp) hp.insertAdjacentHTML('beforeend', '<div class="sky" id="sky"></div>'); V.skyRender();
-    V.applyTheme(V.theme());
+    V.applyTheme(V.theme()); V.helpify();
   }
 
   /* ---------- маршрутизация ---------- */
@@ -277,7 +277,7 @@ window.V = window.V || {};
     const tpl = V.TPL[n.tpl] || V.TPL[2], fc = FACE[n.id] || '';
     const f = n.fields || {};
     let h = '<article class="dos" data-face="' + fc + '"><header class="dh"><span class="ti big cardemoji">' + esc(n.icon || '📜') + '</span><div><h2>' + esc(n.title) + '</h2><div class="meta"><i class="bg tpl">' + tpl.icon + ' ' + esc(tpl.name) + '</i> ' +
-      (n.draft ? '<i class="bg draft">Черновик</i>' : n.disputed ? '<i class="bg disp">Спорно</i>' : '<i class="bg ok">Канон</i>') + (n.sys && !V.reader && !V.preview ? ' <i class="bg sys">Системный параметр</i>' : '') + '</div>' + (!n.draft && !n.disputed ? '<div class="canseal gold">✍️ Утверждённый канон</div>' : '<div class="canseal grey">📜 Летопись в работе</div>') + '</div></header><div class="tools noscroll"><button data-act="scrollmode">📜 Режим свитка</button></div>';
+      (n.draft ? '<i class="bg draft">Черновик</i>' : n.disputed ? '<i class="bg disp">Спорно</i>' : '<i class="bg ok">Канон</i>') + (n.sys && !V.reader && !V.preview ? ' <i class="bg sys">Системный параметр</i>' : '') + '</div>' + (!n.draft && !n.disputed ? '<div class="canseal gold">✍️ Утверждённый канон</div>' : '<div class="canseal grey">📜 Летопись в работе</div>') + '</div></header>' + (V.cloudBanner ? V.cloudBanner(n) : '') + '<div class="tools noscroll"><button data-act="scrollmode">📜 Режим свитка</button></div>';
     if (n.desc) h += '<p class="lead">' + esc(n.desc) + '</p>';
     // трёхпозиционный переключатель фаз
     h += '<div class="faces" role="group" aria-label="Как меняется объект по фазам">' + V.FACES.map(x => '<button data-act="face" data-id="' + n.id + '" data-f="' + x[0] + '" class="' + (fc === x[0] ? 'on' : '') + '">' + x[2] + ' ' + x[1] + '</button>').join('') + '</div>';
@@ -350,18 +350,92 @@ window.V = window.V || {};
   /* ---------- клики ---------- */
   /* справки «?» (v1.0.5): только для автора, вызывающий код сам проверяет режим */
   V.isMasterMode = () => !V.reader && !V.preview && V.hasSession();
+  { const _sh = V.sheet; V.sheet = function () { const r = _sh.apply(this, arguments); if (V.helpify) V.helpify(); return r; }; }
+  /* справки «?» (v1.0.7): один знак — одно модальное окно поверх экрана, вёрстка не двигается */
+  V.HELP = V.HELP || {};
   V.renderHelpBtn = function (helpId, text) {
-    return '<button type="button" class="velma-help-btn" data-help="' + esc(helpId) + '" aria-label="Справка" aria-expanded="false">?</button>' +
-      '<div class="velma-help-box" id="vh_' + esc(helpId) + '" hidden>' + esc(text) + '</div>';
+    V.HELP[helpId] = text;
+    return '<button type="button" class="velma-help-btn" data-help="' + esc(helpId) + '" aria-label="Справка">?</button>';
   };
   window.renderHelpBtn = V.renderHelpBtn;
+  V.helpModal = function (title, text) {
+    V.helpClose();
+    const d = document.createElement('div'); d.id = 'helpmodal';
+    d.innerHTML = '<div class="hm-box" role="dialog" aria-modal="true"><button type="button" class="hm-x" aria-label="Закрыть">✕</button><div class="hm-h">❔ Справка</div><div class="hm-t"></div></div>';
+    d.querySelector('.hm-t').textContent = text;
+    d.addEventListener('click', e => { if (e.target === d || e.target.closest('.hm-x')) V.helpClose(); });
+    document.body.appendChild(d);
+  };
+  V.helpClose = () => { const m = $('#helpmodal'); if (m) m.remove(); };
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') V.helpClose(); });
   document.addEventListener('click', ev => {
     const hb = ev.target.closest && ev.target.closest('.velma-help-btn');
     if (!hb) return;
     ev.preventDefault(); ev.stopPropagation();
-    const box = hb.nextElementSibling;
-    if (box && box.classList.contains('velma-help-box')) { const open = box.hidden; box.hidden = !open; hb.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+    V.helpModal('', V.HELP[hb.dataset.help] || 'Справка для этого элемента пока не написана.');
   }, true);
+  /* автоматические «?» у заголовков и ключевых кнопок по всему сайту: [селектор или data-act, текст, только автор] */
+  const BTN = {
+    newfolder: ['＋ Раздел создаёт новый подраздел внутри текущего. Назовите его и выберите значок — внутри можно создавать карточки и ещё подразделы.', 1],
+    newcard: ['＋ Карточка создаёт новую статью в этом разделе: значок, название, краткое описание, текст с разметкой и фазы по Ликам.', 1],
+    portaladd: ['🔗 Плашка-портал показывает ссылку на карточку из другого раздела, не копируя её: одна карточка живёт в одном месте, а видна в нескольких.', 1],
+    movebranch: ['⤴ Перенести ветку переносит весь раздел вместе со всем содержимым в другое место Гримуара.', 1],
+    exportbranch: ['⬇ .txt выгружает все тексты этого раздела одним текстовым файлом.', 1],
+    pubbranch: ['Опубликовать всё делает видимыми для читателей все черновики ветки; «В черновики» прячет ветку от читателей.', 1],
+    movecard: ['⤴ Перенести перемещает эту карточку в другой раздел.', 1],
+    night: ['Ночь Безлика — тёмное оформление сайта для чтения ночью. Выключается тем же переключателем.', 0],
+    backup: ['💾 Сохранить резервную копию скачивает файл со всей книгой на ваше устройство. Хранится только у вас.', 1],
+    cloudpush: ['☁️ Сохранить книгу в облако отправляет книгу в вашу Google-Таблицу. Перед отправкой автоматически делается снимок.', 1],
+    cloudpull: ['📥 Загрузить свежую книгу из облака: по умолчанию «Объединить и дополнить» — недостающее добавляется, ваши записи не теряются, а спорные карточки сохраняются в двух версиях.', 1],
+    canonup: ['Заливка .txt-оригиналов канона в закрытый лист «Канон_Оригиналы». На них опирается ИИ-Хранитель. Читатели этих текстов не видят.', 1],
+    linkcheck: ['Проверка ссылок находит [[ссылки]] без карточки (создать черновик в 1 клик) и старые черновые названия.', 1],
+    threads: ['Путеводитель — открытая подборка для читателей. Закрытая нить — рабочий блокнот автора для глав. Видимость выбирается при создании.', 1],
+    revert: ['⏪ Откатить версию: два набора снимков книги — Backup (5 недавних) и Old Backup (5 архивных). Любой можно восстановить в один клик.', 1],
+    authorguide: ['Руководство автора: как работать с Мастерской, редактором и публикацией.', 1],
+    preview: ['👁 Глазами читателя показывает сайт так, как его видят посетители: без черновиков и без инструментов автора.', 1],
+    newrec: ['➕ Новая запись — быстрый способ добавить статью: заполните поля и опубликуйте в раздел или сохраните черновик.', 1],
+    termnew: ['＋ Мини-термин добавляет определение в одну строку в Словарь.', 1],
+    tlnew: ['＋ Событие добавляет запись на ленту эпох.', 1],
+    mapnew: ['＋ Добавить новую карту создаёт слот для ещё одной карты или острова.', 1],
+    rulertog: ['📏 Линейка пути: касайтесь карты — получится ломаная; внизу время пути на обозе, верхом и морем по канону Вельмы.', 0],
+    randmystery: ['🎲 Открывает случайную опубликованную статью со статусом «Канон».', 0],
+    scrollmode: ['📜 Режим свитка скрывает всё лишнее: остаётся страница для чтения с кнопками А- / А+.', 0],
+    skyfl: ['Два плавающих дня года стоят вне месяцев: в эти дни нет Лико, луна не видна, а остров Белмора скрыт.', 0]
+  };
+  const HEAD = [
+    ['#hdr .hname h1', 'Шапка Гримуара: «←» — назад, значок — на главную, три круга — темы оформления, поле — поиск, «▲» сворачивает шапку в компактную полоску.', 0, 'append'],
+    ['#sky .skycap', '«Живое небо Вельмы» — календарь Ликов: 28 делений месяца. 1–13 Тёмное Лико, 14 Светлая ночь, 15–27 Светлое Лико, 28 Безликая ночь. Коснитесь деления, чтобы выбрать день; месяц выбирается списком.', 0, 'append'],
+    [/Словарь/, 'Словарь собирается сам из строки «Мини-термин» в карточках. Касание термина открывает карточку.', 0],
+    [/^Поиск/, 'Поиск идёт по названиям, кратким описаниям, тегам и тексту статей.', 0],
+    [/Карта земель/, 'Атлас: выберите карту вверху, слои включайте кнопками. Касание метки открывает карточку. «📏 Линейка пути» считает время дороги.', 0],
+    [/Хронология/, 'Лента событий по эпохам Вельмы. У автора есть кнопки добавления и выгрузки.', 0],
+    [/Законы и Табу/, 'Свиток запретов Вельмы — собирается из поля «Запреты и табу» в карточках.', 0],
+    [/Свитки автора/, 'Свитки — быстрые входы в избранные разделы и инструменты Гримуара.', 0],
+    [/Путеводитель/, 'Путеводитель — пошаговое знакомство с миром: открывайте нити по порядку.', 0],
+    [/Подборка/, 'Подборка — до 5 закреплённых карточек, нужных для текущей главы. Закрепляется кнопкой 📌 в карточке.', 1],
+    [/Мастерская автора/, 'Мастерская — рабочее место автора: копии, облако, новые записи, дубли, оригиналы для ИИ, откат версий.', 1],
+    [/ИИ-Хранитель/, 'ИИ-Хранитель отвечает по загруженным оригиналам (строго), даёт идеи (по согласованию) или раскладывает заметки по карточкам. Всё сохраняется только после вашей проверки.', 1],
+    [/Все записи/, 'Здесь все записи раздела. Касание открывает карточку.', 0]
+  ];
+  V.helpify = function () {
+    const master = V.isMasterMode && V.isMasterMode();
+    const put = (el, key, text, how) => {
+      if (!el || el.dataset.hh) return; el.dataset.hh = '1'; V.HELP[key] = text;
+      const h = '<button type="button" class="velma-help-btn" data-help="' + esc(key) + '" aria-label="Справка">?</button>';
+      el.insertAdjacentHTML(how === 'append' ? 'beforeend' : 'afterend', h);
+    };
+    Object.keys(BTN).forEach(k => { if (BTN[k][1] && !master) return; $$('[data-act="' + k + '"]').forEach(el => { if (!el.closest('.velma-help-btn')) put(el, 'a_' + k, BTN[k][0]); }); });
+    HEAD.forEach((h, i) => {
+      if (h[2] && !master) return;
+      if (typeof h[0] === 'string') $$(h[0]).forEach(el => put(el, 'h_' + i, h[1], h[3]));
+      else $$('h2,h3').forEach(el => { if (h[0].test(el.textContent) && !el.closest('.propcard')) put(el, 'h_' + i, h[1]); });
+    });
+    const hs = location.hash || '#/', main = $('main') || document, h2 = main.querySelector && main.querySelector('h2');
+    if (h2 && /^#\/f\//.test(hs)) put(h2, 'h_sect', 'Раздел: внутри подразделы и карточки. Касайтесь, чтобы открыть. ' + (master ? 'Кнопки автора вверху добавляют подраздел, карточку, плашку-портал или переносят ветку.' : ''));
+    if (h2 && /^#\/c\//.test(hs)) put(h2, 'h_card', 'Карточка-статья. Вверху: значок, название, путь и печать статуса. Переключатель Ликов меняет описание по фазам, «📜 Режим свитка» даёт чистый лист для чтения.');
+    const kb = $('#keeperBtn'); if (kb) put(kb, 'a_keeper', 'ИИ-Хранитель — помощник автора: отвечает по оригиналам канона, предлагает идеи, раскладывает заметки по карточкам. Виден только вам.');
+  };
+  V.sheetHelpHook = true;
 
   document.addEventListener('click', ev => {
     const el = ev.target.closest('[data-act]');
@@ -545,7 +619,7 @@ window.V = window.V || {};
   V.skyHidesBelmora = () => V.sky.fl > 0 || V.sky.d === 28;
   V.skyRender = function () {
     const el = $('#sky'); if (!el) return; const s = V.sky, ph = V.skyPhase();
-    let cells = ''; for (let i = 1; i <= 28; i++) { const k = i <= 13 ? 'dark' : i === 14 ? 'spark' : i <= 27 ? 'light' : 'none'; cells += '<i class="sc ' + k + (!s.fl && i === s.d ? ' cur' : '') + '" data-act="skyday" data-d="' + i + '" title="День ' + i + '"></i>'; }
+    let cells = ''; for (let i = 1; i <= 28; i++) { const k = i <= 13 ? 'dark' : i === 14 ? 'spark' : i <= 27 ? 'light' : 'none'; cells += '<i class="sc ' + k + (!s.fl && i === s.d ? ' cur' : '') + ([1, 7, 14, 21, 28].includes(i) ? ' key' : '') + '" data-act="skyday" data-d="' + i + '" title="День ' + i + '"><b>' + i + '</b></i>'; }
     el.innerHTML = '<div class="skyrow"><span class="dot dk" aria-label="Тёмное Лико"></span><div class="cap' + (s.fl ? ' fl' : '') + '">' + cells + '</div><span class="dot lt" aria-label="Светлое Лико"></span></div>' +
       '<div class="skyctl"><select id="skym" aria-label="Месяц">' + MONTHS.map((n, i) => '<option value="' + (i + 1) + '"' + (s.m === i + 1 ? ' selected' : '') + '>' + (i + 1) + '. ' + n + '</option>').join('') + '</select>' +
       '<button type="button" class="btn s' + (s.fl ? ' pri' : '') + '" data-act="skyfl">2 плавающих дня без Лико' + (s.fl ? ': день ' + s.fl : '') + '</button></div>' +

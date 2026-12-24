@@ -1,4 +1,4 @@
-/* Вельма v1.0.6.1 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
+/* Вельма v1.0.7 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
 (function (V) {
   'use strict';
   const { $, $$, esc } = V;
@@ -22,7 +22,7 @@
     let h = '<h2>✒️ Мастерская автора</h2>' +
       '<div class="bigbtns"><button class="big" data-act="backup">💾 Сохранить резервную копию книги</button>' +
       '<label class="big filebtn">📂 Загрузить из копии<input type="file" id="restf" accept=".json,application/json"></label>' +
-      '<button class="big" data-act="cloudpush">☁️ Сохранить книгу в облако</button><button class="big" data-act="cloudpull">📥 Загрузить свежую книгу из облака</button><button class="big" data-act="canonup">📥 Залить .txt оригиналы в базу ИИ</button></div><div id="cloudnote"></div><div id="tgbox"></div>' +
+      '<button class="big" data-act="cloudpush">☁️ Сохранить книгу в облако</button><button class="big" data-act="cloudpull">📥 Загрузить свежую книгу из облака</button><button class="big" data-act="revert">⏪ Откатить версию</button><button class="big" data-act="canonup">📥 Залить .txt оригиналы в базу ИИ</button></div><div id="cloudnote"></div><div id="tgbox"></div>' +
       '<div class="hlprow"><b>Справки</b> ' +
       '<span>Облако ' + V.renderHelpBtn('hm_sync', 'Синхронизация с Google-Таблицей: «Сохранить в облако» отправляет всю книгу в вашу таблицу, «Загрузить из облака» забирает свежую версию. Перед заменой всегда показывается предупреждение.') + '</span> ' +
       '<span>JSON ' + V.renderHelpBtn('hm_json', 'Экспорт — файл-копия всей книги (💾). Импорт — «📂 Загрузить из копии»: текущая книга на телефоне будет заменена содержимым файла.') + '</span> ' +
@@ -223,6 +223,7 @@
   function propSave(mi, asDraft) {
     const h = KAI.hist[+mi]; if (!h || !h.cards || !V.isMasterMode()) return;
     const ch = h.cards.filter(c => c.checked); if (!ch.length) { V.toast('Ничего не отмечено — сохранять нечего'); return; }
+    V.snapshot('перед массовой правкой ИИ');
     ch.forEach(c => {
       const sc = secBy(asDraft ? 'draft' : (c.section || 'draft')), tpl = sc[3], id = uid('c'), body = String(c.body || '').trim();
       const draft = asDraft || c.status === 'Черновик' || sc[0] === 'draft';
@@ -245,8 +246,8 @@
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), only === 'main' ? 30000 : 90000);
     try {
       const r = await fetch(br.url, { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ master: br.key, action: 'askKeeperAI', question: q, mode: KAI.mode, only: only, useCanon: true, sections: SEC.filter(x => x[0] !== 'draft').map(x => [x[0], x[1]]), history: KAI.hist.filter(h => !h.err && h.text).slice(-8).map(h => ({ role: h.role, text: h.text })) }) });
-      const d = await r.json(); return d && d.ok && (d.answer || d.cards) ? d : (d && d.error && /ключ/.test(d.error) ? { ok: false, fatal: d.error } : null);
-    } catch (e) { return null; } finally { clearTimeout(tm); }
+      const d = await r.json(); return d && d.ok && (d.answer || d.cards) ? d : (d && d.error && /ключ/.test(d.error) ? { ok: false, fatal: d.error } : { fail: true, debug: (d && (d.debug_error || d.error)) || '' });
+    } catch (e) { return { fail: true, debug: (only === 'main' ? 'основная модель: ' : 'запасные модели: ') + (e && e.name === 'AbortError' ? 'нет ответа за ' + (only === 'main' ? 30 : 90) + ' сек' : 'нет связи со Шлюзом') }; } finally { clearTimeout(tm); }
   }
   V.A.kaisend = () => {
     if (!V.isMasterMode() || KAI.busy) return;
@@ -254,18 +255,19 @@
     V.needBridge(async br => {
       KAI.busy = true; KAI.hist.push({ role: 'me', text: q }); $('#kq').value = ''; kfeed();
       const f = $('#kfeed'); f.insertAdjacentHTML('beforeend', '<div class="km ai muted" id="kwait">Хранитель думает…</div>'); f.scrollTop = f.scrollHeight;
-      let d = await askOnce(br, q, 'main');
-      if (!d) d = await askOnce(br, q, 'backup');           // тихая подмена модели
+      let d = await askOnce(br, q, 'main'), dbg = '';
+      if (d && d.fail) { dbg = d.debug; d = await askOnce(br, q, 'backup'); if (d && d.fail) d.debug = [dbg, d.debug].filter(Boolean).join(' | '); }   // тихая подмена модели
       KAI.busy = false;
       if (d && d.cards && d.cards.length) KAI.hist.push({ role: 'ai', cards: d.cards.map(c => Object.assign({ checked: false }, c)), note: d.note || '' });
       else if (d && d.answer) KAI.hist.push({ role: 'ai', text: d.answer, err: KAI.mode === 'sort' });
-      else KAI.hist.push({ role: 'ai', err: true, text: d && d.fatal ? d.fatal : 'ИИ сейчас не ответил. Повторите вопрос чуть позже.' });
+      else KAI.hist.push({ role: 'ai', err: true, text: d && d.fatal ? d.fatal : 'ИИ сейчас не ответил.' + (d && d.debug ? '\n\nДиагностика Google API: ' + d.debug : ' Повторите вопрос чуть позже.') });
       kfeed();
     });
   };
   V.A.kaidraft = el => { const h = KAI.hist[+el.dataset.i]; if (!h) return; V.sheetClose(); V.newDraftFromText(h.text); };
 
   V.A.cloudpush = () => V.needBridge(async br => {
+    V.snapshot('перед сохранением в облако');
     try {
       V.toast('Проверяю облако…'); const meta = await gw(br, { action: 'meta' });
       const doPush = async () => { await V.saveNow(); const d = await gw(br, { action: 'push', db: JSON.stringify(V.DB), rev: V.DB.rev }); V.toast('Книга в облаке ☁️ (' + Math.round(JSON.stringify(V.DB).length / 1024) + ' КБ)'); };
@@ -275,15 +277,112 @@
       } else await doPush();
     } catch (e) { V.toast('Не удалось: ' + e.message); }
   });
+  /* ---------- двойной авто-бэкап: Backup (5 недавних) + Old Backup (5 архивных) ---------- */
+  const fmtAt = iso => { const d = new Date(iso); const p = x => String(x).padStart(2, '0'); return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); };
+  const cardCount = db => Object.values((db && db.nodes) || {}).filter(n => n.kind === 'card').length;
+  let bkQ = Promise.resolve(), cloudQ = Promise.resolve();
+  V.snapshot = function (reason) {
+    const data = JSON.stringify(V.DB), at = new Date().toISOString();                 // состояние фиксируется СРАЗУ, до правки
+    const snap = { id: String(Date.now()), at: at, reason: reason, count: cardCount(V.DB), data: data };
+    bkQ = bkQ.then(async () => {
+      try {
+        const bk = (await V.kvGet('bk_backup')) || [], old = (await V.kvGet('bk_old')) || [], day = at.slice(0, 10);
+        bk.unshift(Object.assign({}, snap, { tier: 'backup' }));
+        const firstToday = !bk.slice(1).concat(old).some(x => x.at.slice(0, 10) === day);
+        while (bk.length > 5) old.unshift(Object.assign({}, bk.pop(), { tier: 'old' }));    // вытесненное из Backup переезжает в Old Backup
+        if (firstToday) old.unshift(Object.assign({}, snap, { tier: 'old', anchor: true })); // опорный снимок дня
+        while (old.length > 5) { let k = -1; for (let i = old.length - 1; i >= 0; i--) if (!old[i].anchor) { k = i; break; } old.splice(k >= 0 ? k : old.length - 1, 1); }
+        old.sort((x, y) => y.at < x.at ? -1 : 1);
+        await V.kvSet('bk_backup', bk); await V.kvSet('bk_old', old);
+      } catch (e) { }
+    });
+    const br = V.bridge && V.bridge();                                                     // в облако — только если мост уже открыт (без запроса ПИН), отдельной очередью
+    if (br) cloudQ = cloudQ.then(() => gw(br, { action: 'backupPut', id: snap.id, at: at, reason: reason, count: snap.count, data: data })).catch(() => { });
+    return bkQ;
+  };
+  V.A.revert = () => { if (V.isMasterMode()) revertUi('backup'); };
+  async function revertUi(tab, cloud) {
+    const bk = (await V.kvGet('bk_backup')) || [], old = (await V.kvGet('bk_old')) || [];
+    let list = (tab === 'backup' ? bk : old).map(x => Object.assign({ src: 'local' }, x));
+    if (cloud) list = list.concat(cloud.filter(x => x.tier === tab && !list.some(y => y.id === x.id)).map(x => Object.assign({ src: 'cloud' }, x)));
+    list.sort((x, y) => y.at < x.at ? -1 : 1);
+    const row = x => '<div class="pk"><b>' + esc(fmtAt(x.at)) + '</b>' + (x.anchor ? ' <i class="bg ok">опорный снимок дня</i>' : '') + (x.src === 'cloud' ? ' <i class="bg">☁️ облако</i>' : '') + '<br><small>' + esc(x.reason || '') + ' · записей: ' + x.count + '</small><div class="tools"><button class="btn pri" data-act="bkrestore" data-id="' + x.id + '" data-src="' + x.src + '" data-tier="' + tab + '">⏪ Восстановить</button></div></div>';
+    V.sheet('<h3>⏪ Откатить версию</h3>' + V.renderHelpBtn('hk_rev', 'Backup — 5 последних снимков (перед слиянием, загрузкой, сохранением в облако, правкой ИИ и откатом). Old Backup — 5 архивных: сюда переезжают вытесненные снимки и опорный снимок первого действия дня. Перед откатом тоже делается снимок.') +
+      '<div class="tools"><button class="btn s ' + (tab === 'backup' ? 'pri' : '') + '" data-act="bktab" data-tab="backup">Backup (' + bk.length + ')</button><button class="btn s ' + (tab === 'old' ? 'pri' : '') + '" data-act="bktab" data-tab="old">Old Backup (' + old.length + ')</button><button class="btn s" data-act="bkcloud" data-tab="' + tab + '">☁️ Показать облачные</button></div>' +
+      '<div class="list">' + (list.map(row).join('') || '<p class="muted">Снимков пока нет — они появятся автоматически.</p>') + '</div>');
+    V._bkCloud = cloud;
+  }
+  V.A.bktab = el => revertUi(el.dataset.tab, V._bkCloud);
+  V.A.bkcloud = el => V.needBridge(async br => { try { const d = await gw(br, { action: 'backupList' }); V._bkCloud = d.items || []; revertUi(el.dataset.tab, V._bkCloud); } catch (e) { V.toast('Не удалось: ' + e.message); } });
+  V.A.bkrestore = async el => {
+    const id = el.dataset.id, tier = el.dataset.tier; let data = null;
+    if (el.dataset.src === 'cloud') { const br = V.bridge(); if (!br) return V.toast('Откройте мост к облаку'); try { data = (await gw(br, { action: 'backupGet', id: id })).data; } catch (e) { return V.toast('Не удалось: ' + e.message); } }
+    else { const l = (await V.kvGet(tier === 'old' ? 'bk_old' : 'bk_backup')) || []; const s = l.find(x => x.id === id); data = s && s.data; }
+    if (!data) return V.toast('Снимок не найден');
+    V.snapshot('перед откатом версии');
+    await bkQ; V.DB = V.fixDB(JSON.parse(data)); await V.saveNow(); V.sheetClose(); V.toast('Версия восстановлена'); setTimeout(() => location.reload(), 500);
+  };
+
+  /* ---------- умное слияние книг без потерь ---------- */
+  const CKEYS = ['title', 'desc', 'body', 'term', 'icon', 'draft', 'disputed', 'tags', 'alias', 'fields', 'faces', 'extra', 'tabu'];
+  const sameC = (a, b) => CKEYS.every(k => JSON.stringify(a[k] === undefined ? null : a[k]) === JSON.stringify(b[k] === undefined ? null : b[k]));
+  V.mergeBooks = function (cloud, cloudAt) {
+    const L = V.DB, st = { added: 0, conflicts: 0, same: 0, other: 0 }, cn = cloud.nodes || {};
+    Object.keys(cn).forEach(id => {
+      const c = cn[id], l = L.nodes[id];
+      if (!l) { const x = JSON.parse(JSON.stringify(c)); if (x.parent && x.parent !== 'root' && !L.nodes[x.parent] && !cn[x.parent]) x.parent = 'f_drafts'; L.nodes[id] = x; st.added++; return; }
+      if (c.kind !== 'card' || l.kind !== 'card' || sameC(l, c)) { st.same++; return; }
+      const dup = Object.values(L.nodes).find(n => n.cloudVer && n.cloudVer.of === id && sameC(n, c)); if (dup) { st.same++; return; }
+      const nid = id + '_c' + Date.now().toString(36) + Math.floor(Math.random() * 100), x = JSON.parse(JSON.stringify(c));
+      Object.assign(x, { id: nid, parent: l.parent, ord: (l.ord || 0) + 0.01, draft: true, cloudVer: { of: id, at: cloudAt } }); L.nodes[nid] = x; st.conflicts++;
+    });
+    const key = x => (x && (x.id || x.w || x.title || x.name)) || JSON.stringify(x);
+    const un = (a, b) => { const have = new Set((a || []).map(key)); let n = 0; (b || []).forEach(x => { if (!have.has(key(x))) { a.push(JSON.parse(JSON.stringify(x))); n++; } }); return n; };
+    L.terms = L.terms || []; L.timeline = L.timeline || []; L.atlas = L.atlas || { maps: [], feats: [] };
+    st.other += un(L.terms, cloud.terms) + un(L.timeline, cloud.timeline) + un(L.atlas.maps, (cloud.atlas || {}).maps) + un(L.atlas.feats, (cloud.atlas || {}).feats);
+    L.settings = L.settings || {}; L.settings.threads = L.settings.threads || []; st.other += un(L.settings.threads, (cloud.settings || {}).threads);
+    return st;
+  };
   V.A.cloudpull = () => V.needBridge(async br => {
     try {
       V.toast('Загружаю из облака…'); const d = await gw(br, { action: 'pull' });
       if (!d.db) return V.toast('В облаке ещё нет книги — сначала сохраните её с другого устройства');
-      const db = JSON.parse(d.db), cnt = Object.values(db.nodes || {}).filter(n => n.kind === 'card').length;
-      V.sheet('<h3>📥 Заменить книгу облачной?</h3><p>В облачной книге записей: <b>' + cnt + '</b>. Текущая книга на этом устройстве будет заменена.</p><div class="tools"><button class="btn pri" id="pok">Да, заменить</button><button class="btn ghost" data-act="sheetx">Отмена</button></div>', 'small');
-      $('#pok').onclick = async () => { V.DB = V.fixDB(db); await V.saveNow(); V.sheetClose(); V.toast('Свежая книга загружена'); setTimeout(() => location.reload(), 500); };
+      const db = JSON.parse(d.db), cnt = cardCount(db), at = new Date(d.rev || db.rev || Date.now()).toISOString();
+      V.sheet('<h3>📥 Книга из облака</h3><p>В облачной книге записей: <b>' + cnt + '</b>, на этом устройстве: <b>' + cardCount(V.DB) + '</b>.</p><p><b>🔀 Объединить и дополнить</b> — недостающее добавится, ваши записи не удалятся; если карточка отличается, останутся обе версии.</p><div class="tools"><button class="btn pri" id="pmerge">🔀 Объединить и дополнить (безопасно)</button></div><div class="tools"><button class="btn ghost" id="pok">⚠️ Полностью заменить облачной</button><button class="btn ghost" data-act="sheetx">Отмена</button></div>', 'small');
+      $('#pmerge').onclick = async () => {
+        V.snapshot('перед слиянием с облаком'); await bkQ;
+        const st = V.mergeBooks(db, at); await V.saveNow(); V.sheetClose();
+        V.toast('Добавлено: ' + st.added + ', конфликтов (две версии): ' + st.conflicts + ', без изменений: ' + st.same); setTimeout(() => location.reload(), 1400);
+      };
+      $('#pok').onclick = async () => { V.snapshot('перед полной заменой облачной книгой'); await bkQ; V.DB = V.fixDB(db); await V.saveNow(); V.sheetClose(); V.toast('Свежая книга загружена'); setTimeout(() => location.reload(), 500); };
     } catch (e) { V.toast('Не удалось: ' + e.message); }
   });
+  /* плашка «⚡ Версия из облака» и 3 кнопки (для карточки-копии) / пометка (для оригинала) */
+  V.cloudBanner = function (n) {
+    if (!V.isMasterMode()) return '';
+    if (n.cloudVer) return '<div class="cvban"><b>⚡ Версия из облака (' + esc(fmtAt(n.cloudVer.at)) + ')</b><br><small>Эта карточка отличается от вашей. Ничего не потеряно: обе версии лежат рядом.</small><div class="tools"><button data-act="cvmerge" data-id="' + n.id + '">🔗 Объединить в одну</button><button data-act="cvkeep" data-id="' + n.id + '">✅ Оставить только эту</button><button data-act="cvedit" data-id="' + n.id + '">✏️ Редактировать вручную</button></div></div>';
+    const cp = V.nodes().filter(x => x.cloudVer && x.cloudVer.of === n.id);
+    return cp.length ? '<div class="cvban"><b>⚡ Есть версия из облака</b> (' + cp.map(x => '<a href="#/c/' + x.id + '">' + esc(fmtAt(x.cloudVer.at)) + '</a>').join(', ') + ')<div class="tools">' + cp.map(x => '<button data-act="cvdrop" data-id="' + x.id + '">✅ Оставить только эту (удалить облачную)</button>').join('') + '</div></div>' : '';
+  };
+  const cvDel = id => { delete V.DB.nodes[id]; };
+  V.A.cvdrop = el => { V.snapshot('перед удалением облачной копии'); const c = V.node(el.dataset.id); if (!c) return; const of = c.cloudVer.of; cvDel(c.id); V.save(); V.go('#/c/' + of); };
+  V.A.cvedit = el => V.go('#/e/' + el.dataset.id);
+  V.A.cvkeep = el => {
+    const c = V.node(el.dataset.id), l = c && V.node(c.cloudVer.of); if (!c || !l) return;
+    V.snapshot('перед заменой карточки облачной версией');
+    const dr = l.draft; CKEYS.forEach(k => { if (c[k] !== undefined) l[k] = c[k]; else delete l[k]; }); l.draft = dr; cvDel(c.id); V.save(); V.go('#/c/' + l.id);
+  };
+  V.A.cvmerge = el => {
+    const c = V.node(el.dataset.id), l = c && V.node(c.cloudVer.of); if (!c || !l) return;
+    V.snapshot('перед объединением двух версий');
+    const lines = t => String(t || '').split('\n'), have = new Set(lines(l.body).map(x => x.trim()).filter(Boolean));
+    const add = lines(c.body).filter(x => x.trim() && !have.has(x.trim()));
+    if (add.length) l.body = (l.body ? l.body.replace(/\s+$/, '') + '\n\n' : '') + '◆ Из облачной версии\n' + add.join('\n');
+    if (c.desc && c.desc !== l.desc) { if (!l.desc) l.desc = c.desc; else if (!String(l.body || '').includes(c.desc)) l.body = (l.body || '') + '\n• ' + c.desc; }
+    l.fields = Object.assign({}, c.fields || {}, l.fields || {}); l.faces = Object.assign({}, c.faces || {}, l.faces || {});
+    ['tags', 'alias'].forEach(k => { l[k] = [...new Set([...(l[k] || []), ...(c[k] || [])])]; });
+    cvDel(c.id); V.save(); V.go('#/c/' + l.id); V.toast('Версии объединены');
+  };
   /* кнопка Telegram: видна, пока Telegram настроен (или статус ещё неизвестен); если не настроен — спокойная серая строка */
   function renderTg() {
     const b = $('#tgbox'); if (!b) return;
