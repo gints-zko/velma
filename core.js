@@ -3,7 +3,7 @@
 window.V = window.V || {};
 (function (V) {
   'use strict';
-  V.VERSION = 'v1.0.3';
+  V.VERSION = 'v1.0.6.1';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => Array.prototype.slice.call((r || document).querySelectorAll(s));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -36,7 +36,7 @@ window.V = window.V || {};
   V.BUILTIN = BUILTIN;
   function newDB() {
     const S = window.VELMA_SEED, nodes = {};
-    if (!S && V.pubWorld) { const c = JSON.parse(JSON.stringify(V.pubWorld)); delete c['режим']; c.settings = { mode: 'closed', pinned: [], chapter: '' }; c.rev = Date.now(); return c; }
+    if (!S && V.pubWorld) { const c = JSON.parse(JSON.stringify(V.pubWorld)); delete c['режим']; c.settings = { mode: 'closed', pinned: [], chapter: '', threads: ((V.pubWorld.settings || {}).threads || []) }; c.rev = Date.now(); return c; }
     if (S) S.nodes.forEach((n, i) => { n.ord = i; nodes[n.id] = n; });
     else PILLARS.forEach((p, i) => { nodes[p[0]] = { id: p[0], kind: 'folder', parent: 'root', title: p[1], icon: p[2], desc: p[3], ord: i }; });
     const terms = S ? S.terms.map(t => ({ id: uid('t'), term: t.term, def: t.def_, topic: t.topic || '' })) : [];
@@ -192,6 +192,7 @@ window.V = window.V || {};
       '<div class="hname"><h1>Вельма</h1><small>Гримуар-энциклопедия' + (V.reader ? '' : ' автора') + (V.preview ? ' · глазами читателя' : '') + '</small></div></div>' +
       '<div class="hpanel"><div class="seals">' + V.THEMES.map(t => '<button class="seal" data-act="theme" data-t="' + t[0] + '" title="' + esc(t[1]) + '" aria-label="' + esc(t[1]) + '"><img src="' + t[2] + '" alt=""></button>').join('') + '</div>' +
       '<div class="hs"><input id="hq" type="search" placeholder="Поиск по Гримуару…" autocomplete="off" enterkeyhint="search"><button type="button" class="xq" id="hqx" data-act="hqx" aria-label="Очистить">✕</button></div></div>';
+    const hp = $('#hdr .hpanel'); if (hp) hp.insertAdjacentHTML('beforeend', '<div class="sky" id="sky"></div>'); V.skyRender();
     V.applyTheme(V.theme());
   }
 
@@ -247,6 +248,7 @@ window.V = window.V || {};
     const pil = PILLARS.map(p => V.tile(V.node(p[0]), { big: true })).join('');
     const n = V.nodes().filter(x => x.kind === 'card' && V.isVisible(x)).length;
     return '<div class="floor0"><div class="fl">Этаж 0 · Главная страница Гримуара</div><div class="pillars">' + pil + '</div>' +
+      '<div class="tools"><button class="btn pri" data-act="randmystery">🎲 Случайная тайна Гримуара</button></div>' + threadsBlock() +
       '<h2 class="sec">Свитки автора</h2><div class="scrolls">' +
       '<a class="mini" href="#/map">🗺️<b>Атлас</b><small>Карта земель</small></a>' +
       '<a class="mini" href="#/laws">⚖️<b>Законы и Табу</b><small>свиток запретов</small></a>' +
@@ -274,8 +276,8 @@ window.V = window.V || {};
     if (!V.isVisible(n)) return '<div class="box">Эта статья ещё не опубликована автором.</div>';
     const tpl = V.TPL[n.tpl] || V.TPL[2], fc = FACE[n.id] || '';
     const f = n.fields || {};
-    let h = '<article class="dos" data-face="' + fc + '"><header class="dh"><span class="ti big">' + esc(n.icon || '📜') + '</span><div><h2>' + esc(n.title) + '</h2><div class="meta"><i class="bg tpl">' + tpl.icon + ' ' + esc(tpl.name) + '</i> ' +
-      (n.draft ? '<i class="bg draft">Черновик</i>' : '<i class="bg ok">Опубликовано</i>') + (n.sys && !V.reader && !V.preview ? ' <i class="bg sys">Системный параметр</i>' : '') + '</div></div></header>';
+    let h = '<article class="dos" data-face="' + fc + '"><header class="dh"><span class="ti big cardemoji">' + esc(n.icon || '📜') + '</span><div><h2>' + esc(n.title) + '</h2><div class="meta"><i class="bg tpl">' + tpl.icon + ' ' + esc(tpl.name) + '</i> ' +
+      (n.draft ? '<i class="bg draft">Черновик</i>' : n.disputed ? '<i class="bg disp">Спорно</i>' : '<i class="bg ok">Канон</i>') + (n.sys && !V.reader && !V.preview ? ' <i class="bg sys">Системный параметр</i>' : '') + '</div>' + (!n.draft && !n.disputed ? '<div class="canseal gold">✍️ Утверждённый канон</div>' : '<div class="canseal grey">📜 Летопись в работе</div>') + '</div></header><div class="tools noscroll"><button data-act="scrollmode">📜 Режим свитка</button></div>';
     if (n.desc) h += '<p class="lead">' + esc(n.desc) + '</p>';
     // трёхпозиционный переключатель фаз
     h += '<div class="faces" role="group" aria-label="Как меняется объект по фазам">' + V.FACES.map(x => '<button data-act="face" data-id="' + n.id + '" data-f="' + x[0] + '" class="' + (fc === x[0] ? 'on' : '') + '">' + x[2] + ' ' + x[1] + '</button>').join('') + '</div>';
@@ -314,7 +316,10 @@ window.V = window.V || {};
     const pinned = V.DB.settings.pinned.includes(n.id);
     h += '<div class="tools bottom"><button data-act="pinadd" data-id="' + n.id + '">' + (pinned ? '📌 Убрать из подборки' : '📌 В подборку главы') + '</button>';
     if (V.canEdit()) h += '<a class="btn" href="#/e/' + n.id + '">✏️ Править</a><button data-act="portalto" data-id="' + n.id + '">🔗 Показать ещё в разделе…</button><button data-act="movecard" data-id="' + n.id + '">⤴ Перенести</button><button class="danger" data-act="delnode" data-id="' + n.id + '">🗑 Удалить</button>';
-    h += '</div></article>';
+    h += '</div>';
+    const sob = String(V.CFG['адресСобора'] || '').trim();
+    if (/^https?:\/\//i.test(sob)) h += '<a class="sobor" href="' + esc(sob + (sob.indexOf('?') >= 0 ? '&' : '?') + 'card=' + encodeURIComponent(n.id)) + '" target="_blank" rel="noopener">⚔️ Открыть в Соборе Вельмы</a>';
+    h += '</article>';
     return h;
   };
   V.A.face = el => { const id = el.dataset.id, f = el.dataset.f; FACE[id] = FACE[id] === f ? '' : f; render(); };
@@ -343,6 +348,21 @@ window.V = window.V || {};
   V.toast = function (m) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(V._tt); V._tt = setTimeout(() => t.classList.remove('on'), 2600); };
 
   /* ---------- клики ---------- */
+  /* справки «?» (v1.0.5): только для автора, вызывающий код сам проверяет режим */
+  V.isMasterMode = () => !V.reader && !V.preview && V.hasSession();
+  V.renderHelpBtn = function (helpId, text) {
+    return '<button type="button" class="velma-help-btn" data-help="' + esc(helpId) + '" aria-label="Справка" aria-expanded="false">?</button>' +
+      '<div class="velma-help-box" id="vh_' + esc(helpId) + '" hidden>' + esc(text) + '</div>';
+  };
+  window.renderHelpBtn = V.renderHelpBtn;
+  document.addEventListener('click', ev => {
+    const hb = ev.target.closest && ev.target.closest('.velma-help-btn');
+    if (!hb) return;
+    ev.preventDefault(); ev.stopPropagation();
+    const box = hb.nextElementSibling;
+    if (box && box.classList.contains('velma-help-box')) { const open = box.hidden; box.hidden = !open; hb.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+  }, true);
+
   document.addEventListener('click', ev => {
     const el = ev.target.closest('[data-act]');
     if (el && V.A[el.dataset.act]) { if (el.tagName === 'A' && el.dataset.act !== 'tip') ev.preventDefault(); V.A[el.dataset.act](el, ev); return; }
@@ -350,7 +370,7 @@ window.V = window.V || {};
     if (ev.target.id === 'sheet') V.sheetClose();
   });
 
-  /* ---------- вход автора по ПИН-коду (v1.0.3) ---------- */
+  /* ---------- вход автора по ПИН-коду (v1.0.4) ---------- */
   async function pbk(pw, salt, iters) {
     if (!(window.crypto && crypto.subtle)) throw new Error('Для проверки ПИН-кода нужен защищённый адрес (https или localhost).');
     const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
@@ -391,7 +411,7 @@ window.V = window.V || {};
   V.askPin = function (cb, opt) {
     const rec = V.authRec();
     if (!rec) { V.sheet('<h3>✒️ Мастерская автора</h3><p class="muted">ПИН-код автора на этом сайте ещё не задан владельцем. Войти пока нельзя.</p><button class="btn ghost" data-act="sheetx">Закрыть</button>', 'small'); return; }
-    V.sheet('<h3>✒️ Введите ПИН-код автора</h3><input id="apin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="ПИН-код"><div id="aerr" class="err hide"></div><button class="btn pri" id="ago">Войти</button>', 'small');
+    V.sheet('<h3>✒️ Введите ПИН-код автора</h3><div class="pwrow"><input id="apin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="ПИН-код"><button type="button" class="eye" id="aeye" aria-label="Показать или скрыть ПИН-код">👁</button></div><div id="aerr" class="err hide"></div><button class="btn pri" id="ago">Войти</button>', 'small');
     const err = m => { const e = $('#aerr'); e.textContent = m; e.classList.remove('hide'); };
     const go = async () => {
       const pin = $('#apin').value.trim(); if (!pin) return;
@@ -401,6 +421,7 @@ window.V = window.V || {};
       fails = 0; const br = await V.unlockBridge(pin); if (br) sessionStorage.setItem('velma.br', JSON.stringify(br));
       if (!(opt && opt.noSession)) V.startSession(); V.sheetClose(); cb(br);
     };
+    $('#aeye').onclick = () => { const i = $('#apin'), h = i.type === 'password'; i.type = h ? 'text' : 'password'; $('#aeye').textContent = h ? '🙈' : '👁'; i.focus(); };
     $('#ago').onclick = go; $('#apin').addEventListener('keydown', e => { if (e.key === 'Enter') go(); }); setTimeout(() => $('#apin') && $('#apin').focus(), 60);
   };
   /* доступ к облаку: если мост уже открыт — сразу, иначе просим ПИН-код (ПИН нигде не хранится) */
@@ -431,8 +452,23 @@ window.V = window.V || {};
 
   /* ---------- запуск ---------- */
   async function fetchJson(u) { try { const r = await fetch(u, { cache: 'no-store' }); if (!r.ok) return null; return await r.json(); } catch (e) { return null; } }
+  /* прямые ссылки для моста с «Вельма Браузером»: ?card=ID (карточка) и ?section=ID (раздел) */
+  function readDeep() {
+    try {
+      const q = new URLSearchParams(location.search), id = q.get('card') || q.get('section');
+      if (id && /^[\w\-]{1,64}$/.test(id)) sessionStorage.setItem('velma.deep', JSON.stringify({ id }));
+      if (q.has('card') || q.has('section')) history.replaceState(null, '', location.pathname + location.hash);
+    } catch (e) { }
+  }
+  function takeDeep() {
+    let d = null; try { d = JSON.parse(sessionStorage.getItem('velma.deep') || 'null'); sessionStorage.removeItem('velma.deep'); } catch (e) { }
+    if (!d) return false;
+    const n = V.DB.nodes[d.id];
+    if (n && (n.kind === 'folder' || n.kind === 'card')) { location.hash = (n.kind === 'folder' ? '#/f/' : '#/c/') + n.id; return true; }
+    V._deepMiss = true; return false;
+  }
   V.boot = async function () {
-    bindVersion(); V.applyTheme(V.theme());
+    readDeep(); bindVersion(); V.applyTheme(V.theme());
     if (!sessionStorage.getItem('velma.splash')) {
       sessionStorage.setItem('velma.splash', '1'); const sp = $('#splash'); if (sp) { sp.classList.add('on'); setTimeout(() => sp.classList.remove('on'), 1300); }
     }
@@ -451,9 +487,74 @@ window.V = window.V || {};
     } else if (pubOn) { V.reader = true; V.DB = fixDB(JSON.parse(JSON.stringify(V.pubWorld))); }
     else { closedScreen(); return; }
     $('#lock').className = ''; $('#lock').innerHTML = '';
+    const deepOk = takeDeep();
     drawHeader(); if (V.navInit) V.navInit(); render();
-    if (sessionStorage.getItem('velma.gomaster')) { sessionStorage.removeItem('velma.gomaster'); V.go('#/master'); }
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => { });
+    if (V._deepMiss) V.toast('Запись не найдена или ещё не опубликована');
+    if (!deepOk && sessionStorage.getItem('velma.gomaster')) { sessionStorage.removeItem('velma.gomaster'); V.go('#/master'); }
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      const hadCtl = !!navigator.serviceWorker.controller;
+      const bar = reg => { if ($('#updbar')) return; const d = document.createElement('div'); d.id = 'updbar'; d.innerHTML = '<span>✨ Вышла новая редакция Гримуара</span><button type="button" id="updgo">Обновить</button>'; document.body.appendChild(d); $('#updgo').onclick = () => { if (reg.waiting) reg.waiting.postMessage('skipWaiting'); else location.reload(); }; };
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        if (reg.waiting && hadCtl) bar(reg);
+        reg.addEventListener('updatefound', () => { const w = reg.installing; if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) bar(reg); }); });
+        setInterval(() => { try { reg.update(); } catch (e) { } }, 30 * 60 * 1000);
+      }).catch(() => { });
+      let rl = false; navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadCtl && !rl) { rl = true; location.reload(); } });
+    }
   };
+
+
+  /* ---------- Путеводитель / нити (v1.0.6) ---------- */
+  const threadsOf = () => ((V.DB.settings || {}).threads || []).filter(t => t.vis === 'open' || (t.vis === 'closed' && V.isMasterMode()));
+  function threadsBlock() {
+    const L = threadsOf().filter(t => t.ids.some(i => V.node(i) && V.isVisible(V.node(i))));
+    if (!L.length) return '';
+    return '<h2 class="sec">🧭 Путеводитель</h2><div class="scrolls">' + L.map(t => '<a class="mini" href="#" data-act="thopen" data-id="' + esc(t.id) + '">' + (t.vis === 'closed' ? '🔒' : '🌍') + '<b>' + esc(t.title) + '</b><small>' + (t.vis === 'closed' ? 'нить автора' : 'шагов: ' + t.ids.length) + '</small></a>').join('') + '</div>';
+  }
+  V.A.thopen = el => {
+    const t = threadsOf().find(x => x.id === el.dataset.id); if (!t) return;
+    V.sheet('<h3>' + (t.vis === 'closed' ? '🔒 ' : '🧭 ') + esc(t.title) + '</h3><div class="list">' + t.ids.map(i => V.node(i)).filter(n => n && V.isVisible(n)).map((n, k) => '<a class="btn" href="#/c/' + n.id + '" data-act="sheetx">' + (k + 1) + '. ' + esc(n.icon || '') + ' ' + esc(n.title) + '</a>').join('') + '</div>');
+  };
+  V.A.randmystery = () => {
+    const L = V.nodes().filter(n => n.kind === 'card' && V.isVisible(n) && !n.draft && !n.disputed && !n.sys);
+    if (!L.length) { V.toast('Пока нет статей со статусом «Канон»'); return; }
+    V.go('#/c/' + L[Math.floor(Math.random() * L.length)].id);
+  };
+  /* ---------- режим свитка ---------- */
+  V.A.scrollmode = () => {
+    document.body.classList.add('scrollmode');
+    let sf = +LS.get('velma.sf', '18') || 18; const set = v => { sf = Math.max(13, Math.min(34, v)); LS.set('velma.sf', String(sf)); document.documentElement.style.setProperty('--sf', sf + 'px'); }; set(sf);
+    if (!$('#scrollbar')) { const d = document.createElement('div'); d.id = 'scrollbar'; d.innerHTML = '<button data-act="sfm">А-</button><button data-act="sfp">А+</button><button data-act="scrollexit">✕ Выйти</button>'; document.body.appendChild(d); }
+    V._sfSet = set; V._sfGet = () => sf; window.scrollTo(0, 0);
+  };
+  V.A.sfm = () => V._sfSet(V._sfGet() - 2); V.A.sfp = () => V._sfSet(V._sfGet() + 2);
+  V.A.scrollexit = () => { document.body.classList.remove('scrollmode'); const b = $('#scrollbar'); if (b) b.remove(); };
+  window.addEventListener('hashchange', () => { if (document.body.classList.contains('scrollmode') && !/^#\/c\//.test(location.hash)) V.A.scrollexit(); });
+
+  /* ---------- «Живое небо Вельмы» (v1.0.6): 28 делений, 13 месяцев + 2 плавающих дня ---------- */
+  const MONTHS = ['Снежняк', 'Морозник', 'Метельник', 'Капельник', 'Ручейник', 'Цветень', 'Травень', 'Громовик', 'Жарник', 'Медовик', 'Листопадник', 'Хмурень', 'Ледник'];
+  V.sky = (() => { let s = { m: 1, d: 1, fl: 0 }; try { s = Object.assign(s, JSON.parse(LS.get('velma.sky', '{}'))); } catch (e) { } return s; })();
+  V.skyPhase = function (s) {
+    s = s || V.sky;
+    if (s.fl) return { k: 'fl', name: 'Плавающий день без Лико', txt: 'Луна не видна на небе. Остров Белмора полностью скрыт.' };
+    if (s.d <= 13) return { k: 'dark', name: 'Тёмное Лико', txt: 'Усиливает магию тьмы, теней, снов, ритуалов памяти, договоров с духами и элементалей Сумеров.' };
+    if (s.d === 14) return { k: 'spark', name: 'Светлая ночь', txt: 'Переход от Тёмного Лика к Светлому — ночь надежды, огней и скорого возвращения света.' };
+    if (s.d <= 27) return { k: 'light', name: 'Светлое Лико', txt: 'Усиливает магию света, воды, роста, исцеления, природную магию Навемари и элементалей Тихунов.' };
+    return { k: 'none', name: 'Безликая ночь', txt: 'Тишина, защита дома, поминовение и покой. В эту ночь исчезает остров Белмора.' };
+  };
+  V.skyHidesBelmora = () => V.sky.fl > 0 || V.sky.d === 28;
+  V.skyRender = function () {
+    const el = $('#sky'); if (!el) return; const s = V.sky, ph = V.skyPhase();
+    let cells = ''; for (let i = 1; i <= 28; i++) { const k = i <= 13 ? 'dark' : i === 14 ? 'spark' : i <= 27 ? 'light' : 'none'; cells += '<i class="sc ' + k + (!s.fl && i === s.d ? ' cur' : '') + '" data-act="skyday" data-d="' + i + '" title="День ' + i + '"></i>'; }
+    el.innerHTML = '<div class="skyrow"><span class="dot dk" aria-label="Тёмное Лико"></span><div class="cap' + (s.fl ? ' fl' : '') + '">' + cells + '</div><span class="dot lt" aria-label="Светлое Лико"></span></div>' +
+      '<div class="skyctl"><select id="skym" aria-label="Месяц">' + MONTHS.map((n, i) => '<option value="' + (i + 1) + '"' + (s.m === i + 1 ? ' selected' : '') + '>' + (i + 1) + '. ' + n + '</option>').join('') + '</select>' +
+      '<button type="button" class="btn s' + (s.fl ? ' pri' : '') + '" data-act="skyfl">2 плавающих дня без Лико' + (s.fl ? ': день ' + s.fl : '') + '</button></div>' +
+      '<div class="skycap"><b>' + (s.fl ? 'Месяц ' + MONTHS[s.m === 13 ? 12 : 0] + ', плавающий день ' + s.fl : MONTHS[s.m - 1] + ', день ' + s.d) + ' · ' + ph.name + '</b><br>' + ph.txt + '</div>';
+    const sel = $('#skym'); if (sel) sel.onchange = () => { V.sky.m = +sel.value; skySave(); };
+  };
+  function skySave() { LS.set('velma.sky', JSON.stringify(V.sky)); V.skyRender(); document.dispatchEvent(new Event('velma-sky')); }
+  V.A.skyday = el => { V.sky.d = +el.dataset.d; V.sky.fl = 0; skySave(); };
+  V.A.skyfl = () => { V.sky.fl = (V.sky.fl + 1) % 3; if (V.sky.fl && V.sky.m !== 1 && V.sky.m !== 13) V.sky.m = 1; skySave(); };
+
   V.fetchJson = fetchJson; V.fixDB = fixDB; V.newDB = newDB;
 })(window.V);

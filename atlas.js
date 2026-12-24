@@ -4,7 +4,7 @@
   const { $, $$, esc, uid } = V;
   const LAYERS = [[1, '🏙️', 'Города и крепости'], [2, '🗼', 'Башни, храмы и гильдии'], [3, '🚩', 'Границы и владения'], [4, '🛤️', 'Торговые пути и переправы'], [5, '✨', 'Места силы, ресурсы и разломы'], [6, '🐾', 'Точечные ареалы существ']];
   const PIN_ICON = { 1: '🏰', 2: '🗼', 5: '✨' };
-  const A = { map: 'm0', tx: 0, ty: 0, s: 1, mode: 'move', tool: '', card: '', rad: 28, thread: [], hist: [], hi: '' };
+  const A = { map: 'm0', tx: 0, ty: 0, s: 1, mode: 'move', tool: '', card: '', rad: 28, thread: [], ruler: [], ron: false, hist: [], hi: '' };
   const lay = () => { try { return JSON.parse(V.LS.get('velma.layers', '{}')); } catch (e) { return {}; } };
   const layOn = n => lay()[n] !== false;
   const curMap = () => V.DB.atlas.maps.find(m => m.id === A.map) || V.DB.atlas.maps[0];
@@ -19,7 +19,9 @@
     const m = curMap(), ed = V.canEdit();
     const cards1 = V.nodes().filter(n => n.kind === 'card' && n.tpl === 1).sort((a, b) => a.title.localeCompare(b.title, 'ru'));
     let h = '<h2>🗺️ Карта земель</h2><div class="chips maps">' + V.DB.atlas.maps.map(x => '<a class="chip' + (x.id === m.id ? ' on' : '') + '" href="#/map/' + x.id + '">' + esc(x.name) + '</a>').join('') + (ed ? '<button class="chip add" data-act="mapnew">＋ Добавить новую карту / остров</button>' : '') + '</div>';
+    h += '<div class="rulerbar"><button class="btn s' + (A.ron ? ' pri' : '') + '" data-act="rulertog">📏 Линейка пути</button>' + (A.ron ? '<button class="btn s" data-act="rulerundo">↩ Отменить последнюю точку</button><button class="btn s" data-act="rulerreset">🗑 Сбросить линейку</button>' : '') + '</div>' + (A.ron ? '<div class="rulerbox" id="rulerbox"></div>' : '');
     h += '<div class="layers">' + LAYERS.map(l => '<button class="lay' + (layOn(l[0]) ? ' on' : '') + '" data-act="layer" data-n="' + l[0] + '" title="' + esc(l[2]) + '"><i>' + (layOn(l[0]) ? '👁' : '🚫') + '</i> ' + l[1] + ' <span>' + esc(l[2]) + '</span></button>').join('') + '</div>';
+    if (ed && V.isMasterMode()) h += '<div class="hlprow"><b>Справки</b> <span>Карты ' + V.renderHelpBtn('ha_map', 'Выбор карты: касание названия вверху переключает мир, остров или регион. Кнопка «+ Добавить» создаёт пустой слот для новой картинки.') + '</span> <span>Фильтры ' + V.renderHelpBtn('ha_flt', 'Слои — это виды меток (города, башни, пути, границы, ареалы). Нажатие на слой включает или прячет его, на карте остаются только нужные.') + '</span> <span>Метки ' + V.renderHelpBtn('ha_pin', 'Режим «Рисовать» → инструмент «Поставить печать»: коснитесь карты, и метка встанет в это место. На телефоне режим «Двигать» нужен, чтобы листать карту, не оставляя меток.') + '</span></div>';
     if (ed) {
       h += '<div class="atools"><div class="seg"><button data-act="amode" data-m="move" class="' + (A.mode === 'move' ? 'on' : '') + '">✋ Двигать карту</button><button data-act="amode" data-m="draw" class="' + (A.mode === 'draw' ? 'on' : '') + '">✏️ Рисовать</button></div>';
       if (A.mode === 'draw') {
@@ -61,10 +63,14 @@
         : '<polyline points="' + pts + '" fill="none" stroke="#c0392b" stroke-width="' + 3 * u + '" stroke-dasharray="' + 10 * u + ' ' + 5 * u + '" stroke-linecap="round"/>';
       if (f.label && f.pts[0]) h += '<text x="' + f.pts[0][0] + '" y="' + (f.pts[0][1] - 6 * u) + '" font-size="' + 12 * u + '" class="mlbl" stroke-width="' + 3 * u + '">' + esc(f.label) + '</text>'; });
     F.filter(f => f.layer !== 3 && f.layer !== 4 && f.layer !== 6).forEach(f => { const p = f.pts[0], R = 15 * u, cd = f.card ? V.node(f.card) : null, ic = (cd && cd.icon) || PIN_ICON[f.layer] || '📍';
-      h += '<g class="pin' + (A.hi && f.card === A.hi ? ' hi' : '') + '" data-act="pin" data-id="' + f.id + '" transform="translate(' + p[0] + ' ' + p[1] + ')"><circle r="' + R + '" fill="#7b1d2b" stroke="#f0d9a0" stroke-width="' + 2 * u + '"/><text text-anchor="middle" dominant-baseline="central" font-size="' + R * 1.15 + '">' + esc(ic) + '</text>' + (A.s > 1.3 && f.label ? '<text y="' + (R + 11 * u) + '" text-anchor="middle" font-size="' + 11 * u + '" class="mlbl" stroke-width="' + 3 * u + '">' + esc(f.label) + '</text>' : '') + '</g>'; });
+      h += '<g class="pin' + (/белмор/i.test((f.label || '') + ' ' + ((cd && cd.title) || '')) ? ' belm' + (V.skyHidesBelmora() ? ' off' : '') : '') + (A.hi && f.card === A.hi ? ' hi' : '') + '" data-act="pin" data-id="' + f.id + '" transform="translate(' + p[0] + ' ' + p[1] + ')"><circle r="' + R + '" fill="#7b1d2b" stroke="#f0d9a0" stroke-width="' + 2 * u + '"/><text text-anchor="middle" dominant-baseline="central" font-size="' + R * 1.15 + '">' + esc(ic) + '</text>' + (A.s > 1.3 && f.label ? '<text y="' + (R + 11 * u) + '" text-anchor="middle" font-size="' + 11 * u + '" class="mlbl" stroke-width="' + 3 * u + '">' + esc(f.label) + '</text>' : '') + '</g>'; });
+    if (A.ron && A.ruler.length) { const rp = A.ruler.map(p => p.join(',')).join(' '); h += '<polyline points="' + rp + '" fill="none" stroke="#1e88e5" stroke-width="' + 3 * u + '" stroke-dasharray="' + 8 * u + ' ' + 5 * u + '" stroke-linecap="round" stroke-linejoin="round"/>' + A.ruler.map((p, i) => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + 6 * u + '" fill="#1e88e5" stroke="#fff" stroke-width="' + 1.5 * u + '"/><text x="' + (p[0] + 8 * u) + '" y="' + (p[1] - 8 * u) + '" font-size="' + 12 * u + '" class="mlbl" stroke-width="' + 3 * u + '">' + (i + 1) + '</text>').join(''); }
+    rulerInfo();
     if (A.thread.length) { h += '<polyline points="' + A.thread.map(p => p.join(',')).join(' ') + '" fill="none" stroke="#2ecc71" stroke-width="' + 3 * u + '" stroke-dasharray="' + 6 * u + ' ' + 4 * u + '"/>' + A.thread.map(p => '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + 4 * u + '" fill="#2ecc71"/>').join(''); }
     sv.innerHTML = h;
   }
+
+  document.addEventListener('velma-sky', () => { const off = V.skyHidesBelmora(); $$('#msvg .belm').forEach(g => g.classList.toggle('off', off)); });
 
   /* ---------- жесты ---------- */
   function bind() {
@@ -97,7 +103,8 @@
         if (A.tool === 'brush') { V.DB.atlas.feats.push({ id: uid('x'), map: A.map, layer: 6, type: 'stroke', pts: stroke.pts.map(p => [Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]), r: A.rad / A.s * 0.6 + 4, card: A.card }); }
         V.save(); stroke = null; draw(); tapStart = null; if (P.size < 2) g = null; return;
       }
-      if (tap && drawing() && !e.target.closest('.pin')) {
+      if (tap && A.ron && !e.target.closest('.pin')) { const p = toU(e.clientX, e.clientY); A.ruler.push([Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]); draw(); }
+      else if (tap && drawing() && !e.target.closest('.pin')) {
         const p = toU(e.clientX, e.clientY);
         if (A.tool === 'thread') { A.thread.push([Math.round(p[0] * 10) / 10, Math.round(p[1] * 10) / 10]); const n = $('#thn'); if (n) n.textContent = A.thread.length; draw(); }
         else if (A.tool === 'seal') sealForm(p);
@@ -122,6 +129,22 @@
   }
   /* ---------- слои / режимы / инструменты ---------- */
   V.A.layer = el => { const l = lay(), n = el.dataset.n; l[n] = !(l[n] !== false); V.LS.set('velma.layers', JSON.stringify(l)); const on = l[n] !== false; el.classList.toggle('on', on); el.querySelector('i').textContent = on ? '👁' : '🚫'; draw(); };
+  /* ---------- линейка пути (v1.0.6): масштаб канона — запад–восток ≈ 366 дн. на обозе, север–юг ≈ 732 дн. ---------- */
+  const dayTxt = d => { d = Math.max(0, Math.round(d)); const y = Math.floor(d / 366), r = d - y * 366, mo = Math.floor(r / 28), dd = r - mo * 28; return d + ' дн.' + (d >= 28 ? ' (≈ ' + (y ? y + ' г. ' : '') + (mo ? mo + ' мес. ' : '') + (dd ? dd + ' дн.' : '') + ')' : ''); };
+  function rulerDays() {
+    const m = curMap(), H = 1000 * m.h / m.w; let L = 0;
+    for (let i = 1; i < A.ruler.length; i++) { const dx = (A.ruler[i][0] - A.ruler[i - 1][0]) / 1000 * 366, dy = (A.ruler[i][1] - A.ruler[i - 1][1]) / H * 732; L += Math.hypot(dx, dy); }
+    return L;
+  }
+  function rulerInfo() {
+    const b = $('#rulerbox'); if (!b) return;
+    if (A.ruler.length < 2) { b.innerHTML = 'Касайтесь карты: точки А → Б → В… Ломаная считается по звеньям. Точек: ' + A.ruler.length; return; }
+    const L = rulerDays();
+    b.innerHTML = '<b>Путь по канону Вельмы</b><br>🐂 На обозе (с ночёвками): ' + dayTxt(L) + '<br>🐎 Верхом налегке: ' + dayTxt(L / 2) + '<br>⛵ Морем на корабле: ' + dayTxt(L / 2.5) + '<br><small class="muted">Точек: ' + A.ruler.length + '. Расчёт ориентировочный: ширина карты = ширина материка.</small>';
+  }
+  V.A.rulertog = () => { A.ron = !A.ron; if (!A.ron) A.ruler = []; V.render(); };
+  V.A.rulerundo = () => { A.ruler.pop(); draw(); };
+  V.A.rulerreset = () => { A.ruler = []; draw(); };
   V.A.amode = el => { A.mode = el.dataset.m; if (A.mode === 'move') A.tool = ''; A.thread = []; V.render(); };
   V.A.atool = el => { A.tool = el.dataset.t; A.thread = []; V.render(); };
   V.A.aundo = () => { const s = A.hist.pop(); if (!s) { V.toast('Нечего отменять'); return; } V.DB.atlas.feats = JSON.parse(s); V.save(); draw(); };

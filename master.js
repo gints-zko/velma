@@ -1,4 +1,4 @@
-/* Вельма v1.0.3 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
+/* Вельма v1.0.6.1 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
 (function (V) {
   'use strict';
   const { $, $$, esc } = V;
@@ -22,15 +22,32 @@
     let h = '<h2>✒️ Мастерская автора</h2>' +
       '<div class="bigbtns"><button class="big" data-act="backup">💾 Сохранить резервную копию книги</button>' +
       '<label class="big filebtn">📂 Загрузить из копии<input type="file" id="restf" accept=".json,application/json"></label>' +
-      '<button class="big" data-act="cloudpush">☁️ Сохранить книгу в облако</button><button class="big" data-act="cloudpull">📥 Загрузить свежую книгу из облака</button></div><div id="cloudnote"></div><div id="tgbox"></div>' +
+      '<button class="big" data-act="cloudpush">☁️ Сохранить книгу в облако</button><button class="big" data-act="cloudpull">📥 Загрузить свежую книгу из облака</button><button class="big" data-act="canonup">📥 Залить .txt оригиналы в базу ИИ</button></div><div id="cloudnote"></div><div id="tgbox"></div>' +
+      '<div class="hlprow"><b>Справки</b> ' +
+      '<span>Облако ' + V.renderHelpBtn('hm_sync', 'Синхронизация с Google-Таблицей: «Сохранить в облако» отправляет всю книгу в вашу таблицу, «Загрузить из облака» забирает свежую версию. Перед заменой всегда показывается предупреждение.') + '</span> ' +
+      '<span>JSON ' + V.renderHelpBtn('hm_json', 'Экспорт — файл-копия всей книги (💾). Импорт — «📂 Загрузить из копии»: текущая книга на телефоне будет заменена содержимым файла.') + '</span> ' +
+      '<span>Пароль ' + V.renderHelpBtn('hm_pw', 'ПИН-код автора меняется только владельцем в Пульте (поле «ПИН автора» в секретах). В браузере сменить его нельзя — так безопаснее.') + '</span> ' +
+      '<span>Оригиналы ' + V.renderHelpBtn('hm_orig', 'Загрузка .txt-файлов канона в закрытую таблицу «Канон_Оригиналы». На них опирается ИИ-Хранитель. Читателям эти тексты не отдаются никогда.') + '</span></div>' +
       '<p class="muted small' + (stale ? ' warn' : '') + '">Последняя копия: ' + ago(last) + (stale ? ' — сохраните новую, чтобы не потерять записи.' : '.') + ' Записей: ' + cards.length + ', черновиков: ' + dr + '.</p>' +
       '<button class="big pri" data-act="newrec">➕ Новая запись в гримуар</button>' +
-      '<div class="tools"><button data-act="authorguide">✍️ Руководство автора</button><button data-act="preview">👁 Глазами читателя</button><button data-act="night">' + (night ? '☀ Выключить' : '🌘 Включить') + ' «Ночь Безлика»</button><button data-act="logout">🚪 Выйти</button></div>' +
-      '<h3 class="hh">Все записи</h3><input id="mq" placeholder="Найти запись…" autocomplete="off"><div class="tools"><button data-act="mflt" data-f="all" class="on">Все</button><button data-act="mflt" data-f="dr">Только черновики</button></div><div id="mlist"></div>';
+      '<div class="tools"><button data-act="linkcheck">🔗 Проверка ссылок</button><button data-act="threads">🧭 Путеводитель и нити</button><button data-act="authorguide">✍️ Руководство автора</button><button data-act="preview">👁 Глазами читателя</button><button data-act="night">' + (night ? '☀ Выключить' : '🌘 Включить') + ' «Ночь Безлика»</button><button data-act="logout">🚪 Выйти</button></div>' +
+      '<h3 class="hh">Все записи</h3><input id="mq" placeholder="Найти запись…" autocomplete="off"><div class="tools"><button data-act="mflt" data-f="all" class="on">Все</button><button data-act="mflt" data-f="dr">Только черновики</button><button data-act="mflt" data-f="dup">🔍 Найти дубли</button></div><div id="mlist"></div>';
     return h;
   };
   let flt = 'all';
+  const norm = t => String(t || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  function dupHtml() {
+    const g = {};
+    V.nodes().filter(n => n.kind === 'card').forEach(n => { const k = norm(n.title); if (k) (g[k] = g[k] || []).push(n); });
+    const groups = Object.values(g).filter(a => a.length > 1).sort((a, b) => b.length - a.length);
+    if (!groups.length) return '<div class="empty">✅ Дублей по названию не найдено.</div>';
+    return '<p class="muted small">Групп с одинаковым названием: <b>' + groups.length + '</b> (записей: ' + groups.reduce((s, a) => s + a.length, 0) + '). Откройте записи, сравните и удалите лишнюю.</p>' + groups.map(a => '<div class="dgrp"><b>«' + esc(a[0].title) + '» — ' + a.length + ' шт.</b>' + a.map(n => {
+      const s = secOfFolder(n.parent), where = s ? s[1] : ((V.node(n.parent) || {}).title || '—'), len = String(n.body || '').length;
+      return '<div class="mrow"><a class="mt" href="#/c/' + n.id + '">' + esc(n.icon || '📜') + ' ' + esc(n.title) + '</a><small class="muted">' + (n.draft ? '📝 черновик · ' : '') + esc(where) + ' · текста: ' + len + ' зн.</small><div class="mact"><a class="btn" href="#/c/' + n.id + '">👁</a><a class="btn" href="#/e/' + n.id + '">✏️</a><button class="btn danger" data-act="delnode" data-master="1" data-id="' + n.id + '">🗑</button></div></div>';
+    }).join('') + '</div>').join('');
+  }
   function listHtml() {
+    if (flt === 'dup') return dupHtml();
     const q = (($('#mq') || {}).value || '').toLowerCase().trim();
     let c = V.nodes().filter(n => n.kind === 'card');
     if (flt === 'dr') c = c.filter(n => n.draft);
@@ -44,10 +61,10 @@
     }).join('') || '<div class="empty">Записей не найдено.</div>') + (c.length > 80 ? '<p class="muted small">Показано 80 из ' + c.length + ' — уточните поиск.</p>' : '');
   }
   V.after.master = function () {
-    const m = $('#mlist'); if (!m) return; flt = 'all'; m.innerHTML = listHtml();
+    const m = $('#mlist'); if (!m) return; if (V._keepFlt) V._keepFlt = false; else flt = 'all'; m.innerHTML = listHtml(); $$('[data-act=mflt]').forEach(b => b.classList.toggle('on', b.dataset.f === flt));
     $('#mq').oninput = () => { m.innerHTML = listHtml(); };
     const f = $('#restf'); if (f) f.onchange = () => restore(f.files[0]);
-    autoCheck();
+    renderTg(); autoCheck();
   };
   V.A.mflt = el => { flt = el.dataset.f; $$('[data-act=mflt]').forEach(b => b.classList.toggle('on', b === el)); $('#mlist').innerHTML = listHtml(); };
   V.A.mmove = el => {
@@ -125,14 +142,129 @@
 
 
   /* ---------- облако: телефон ↔ Google Таблица ↔ ноутбук ---------- */
+  let lastGw = 0;
+  async function gwPause() {              // между обращениями к Шлюзу — не меньше 2,5–3 секунд
+    const gap = 2500 + Math.floor(Math.random() * 500), wait = lastGw + gap - Date.now();
+    if (wait > 0) await new Promise(res => setTimeout(res, wait));
+    lastGw = Date.now();
+  }
   async function gw(br, payload) {
-    let r;
+    let r; await gwPause();
     try { r = await fetch(br.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ master: br.key }, payload)) }); }
     catch (e) { throw new Error('нет связи с облаком — проверьте интернет'); }
     let d; try { d = await r.json(); } catch (e) { throw new Error('шлюз ответил не по формату — проверьте развёртывание скрипта'); }
     if (!d.ok) throw new Error(d.error || 'шлюз отказал');
     return d;
   }
+  /* ---------- ИИ-Хранитель и оригиналы канона (v1.0.5, только автор) ---------- */
+  V.canonChunks = function (text, file) {
+    const lines = String(text).replace(/\r/g, '').split('\n'), out = []; let chapter = '', buf = '';
+    const isHead = l => /^\s*(◆|#{1,3}\s|Глава\s|ГЛАВА\s|Часть\s|ЧАСТЬ\s|Раздел\s)/.test(l) || (l.trim().length > 0 && l.trim().length < 60 && l.trim() === l.trim().toUpperCase() && /[А-ЯA-Z]{3}/.test(l));
+    const flush = () => { const t = buf.trim(); if (t) out.push({ source_file: file, chapter: chapter, status: 'канон', content: t }); buf = ''; };
+    const addPara = p => {
+      while (p.length > 1800) {                       // длинный абзац режем по пробелу, слова не ломаем
+        let cut = p.lastIndexOf(' ', 1800); if (cut < 900) cut = 1800;
+        if (buf.length + cut > 1800) flush();
+        buf += p.slice(0, cut) + '\n'; p = p.slice(cut).trim(); flush();
+      }
+      if (buf.length + p.length + 1 > 1800) flush();
+      buf += p + '\n';
+    };
+    lines.forEach(l => { if (isHead(l)) { flush(); chapter = l.replace(/^[\s◆#]+/, '').trim().slice(0, 120); buf = l.trim() + '\n'; } else if (l.trim()) addPara(l.trim()); else if (buf.length > 1200) flush(); });
+    flush();
+    out.forEach((o, i) => { o.n = i; });
+    return out;
+  };
+  V.A.canonup = () => {
+    if (!V.isMasterMode()) return;
+    V.sheet('<h3>📥 Залить .txt оригиналы в базу ИИ' + V.renderHelpBtn('hk_up', 'Выберите один или несколько .txt-файлов канона. Текст режется на порции примерно по 1800 знаков и уходит в закрытую таблицу «Канон_Оригиналы». Файл с тем же именем заменяет прежний — дублей не будет.') + '</h3><label class="big filebtn">Выбрать .txt файлы<input type="file" id="canf" accept=".txt,text/plain" multiple></label><div id="canprog" class="muted small"></div>', 'small');
+    $('#canf').onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      const prog = $('#canprog'), all = [];
+      for (const f of files) { try { const t = await f.text(); V.canonChunks(t, f.name).forEach(x => all.push(x)); } catch (er) { prog.textContent = 'Не удалось прочитать ' + f.name; return; } }
+      if (!all.length) { prog.textContent = 'В файлах нет текста.'; return; }
+      V.needBridge(async br => {
+        const clear = files.map(f => f.name), PK = 15; let done = 0, add = 0;
+        try {
+          for (let i = 0; i < all.length; i += PK) {
+            const d = await gw(br, { action: 'uploadCanonTexts', items: all.slice(i, i + PK), clear: i === 0 ? clear : [] });
+            done = Math.min(all.length, i + PK); add += d.added || 0;
+            prog.textContent = 'Загружено порций: ' + done + ' из ' + all.length + ' (' + Math.round(done * 100 / all.length) + '%)';
+          }
+          prog.textContent = 'Готово ✅ Порций записано: ' + add + ' из ' + all.length + '. Файлов: ' + files.length + '.';
+        } catch (er) { prog.textContent = 'Остановилось на порции ' + done + ' из ' + all.length + ': ' + er.message + '. Выберите файлы снова — уже записанное не задвоится.'; }
+      });
+    };
+  };
+  const KAI = { hist: [], mode: 'strict', busy: false };
+
+  /* ---------- «Разложить по карточкам»: карточки-предложения (все галочки по умолчанию СНЯТЫ) ---------- */
+  const PK = [['icon', 'Значок (эмодзи)'], ['title', 'Название'], ['desc', 'Кратко для плашки'], ['term', 'Мини-термин для Словаря'], ['tags', 'Теги и Лики']];
+  function propsHtml(h, mi) {
+    let s = '<div class="km ai propbox" data-mi="' + mi + '"><b>Предложено карточек, которых ещё нет на сайте: ' + h.cards.length + '</b>' + (h.note ? '<div class="muted small">' + esc(h.note) + '</div>' : '');
+    h.cards.forEach((c, ci) => {
+      s += '<div class="propcard" data-ci="' + ci + '"><label class="chk"><input type="checkbox" class="pk-ck"' + (c.checked ? ' checked' : '') + '> Отметить эту карточку</label>' +
+        PK.slice(0, 1).map(f => '<label>' + f[1] + '<input data-k="' + f[0] + '" value="' + esc(c[f[0]] || '') + '" maxlength="4"></label>').join('') +
+        '<label>Раздел сайта<select data-k="section">' + SEC.filter(x => x[0] !== 'draft').map(x => '<option value="' + x[0] + '"' + (c.section === x[0] ? ' selected' : '') + '>' + esc(x[1]) + '</option>').join('') + '</select></label>' +
+        '<label>Статус<select data-k="status"><option' + (c.status !== 'Черновик' ? ' selected' : '') + '>Канон</option><option' + (c.status === 'Черновик' ? ' selected' : '') + '>Черновик</option></select></label>' +
+        PK.slice(1).map(f => '<label>' + f[1] + '<input data-k="' + f[0] + '" value="' + esc(c[f[0]] || '') + '"></label>').join('') +
+        '<label>Текст статьи (◆ заголовок, • пункт, [[ссылка]])<textarea data-k="body" rows="5">' + esc(c.body || '') + '</textarea></label></div>';
+    });
+    return s + '<div class="kbar"><button class="btn pri" data-act="proppub" data-mi="' + mi + '">✅ Опубликовать отмеченные (<span class="pk-n">' + h.cards.filter(c => c.checked).length + '</span>)</button><button class="btn" data-act="propdraft" data-mi="' + mi + '">📝 В черновики отмеченные (<span class="pk-n">' + h.cards.filter(c => c.checked).length + '</span>)</button></div></div>';
+  }
+  function propSync(ev) {
+    const t = ev.target, pc = t.closest && t.closest('.propcard'); if (!pc) return;
+    const box = pc.closest('.propbox'), h = KAI.hist[+box.dataset.mi]; if (!h || !h.cards) return;
+    const c = h.cards[+pc.dataset.ci]; if (!c) return;
+    if (t.classList.contains('pk-ck')) c.checked = t.checked; else if (t.dataset.k) c[t.dataset.k] = t.value;
+    const n = h.cards.filter(x => x.checked).length; $$('.pk-n', box).forEach(x => x.textContent = n);
+  }
+  document.addEventListener('input', propSync); document.addEventListener('change', propSync);
+  function propSave(mi, asDraft) {
+    const h = KAI.hist[+mi]; if (!h || !h.cards || !V.isMasterMode()) return;
+    const ch = h.cards.filter(c => c.checked); if (!ch.length) { V.toast('Ничего не отмечено — сохранять нечего'); return; }
+    ch.forEach(c => {
+      const sc = secBy(asDraft ? 'draft' : (c.section || 'draft')), tpl = sc[3], id = uid('c'), body = String(c.body || '').trim();
+      const draft = asDraft || c.status === 'Черновик' || sc[0] === 'draft';
+      V.DB.nodes[id] = { id, kind: 'card', tpl, parent: sc[2], ord: nextOrd(sc[2]), title: String(c.title || 'Без названия').trim(), icon: c.icon || V.TPL[tpl].icon, desc: String(c.desc || '').trim(), body, term: String(c.term || '').trim(), fields: {}, extra: [], gallery: [], faces: { l: '', d: '', n: '' }, draft, sys: false, sysJson: '', tabu: '', alias: [], tags: String(c.tags || '').split(',').map(x => x.trim()).filter(Boolean) };
+    });
+    h.cards = h.cards.filter(c => !c.checked); V.save(); V.toast((asDraft ? 'В черновики: ' : 'Сохранено: ') + ch.length); kfeed();
+  }
+  V.A.proppub = el => propSave(el.dataset.mi, false);
+  V.A.propdraft = el => propSave(el.dataset.mi, true);
+  function kfeed() { const f = $('#kfeed'); if (!f) return; f.innerHTML = KAI.hist.length ? KAI.hist.map((h, i) => { if (h.cards) return propsHtml(h, i); return '<div class="km ' + (h.role === 'me' ? 'me' : 'ai') + '">' + esc(h.text) + (h.role === 'ai' && !h.err ? '<div class="kbar"><button class="btn s" data-act="kaidraft" data-i="' + i + '">➕ Создать черновик карточки</button></div>' : '') + '</div>'; }).join('') : '<p class="muted small">Спросите о каноне Вельмы или о работе сайта. В режиме «Строго по оригиналам» ИИ отвечает только по загруженным текстам.</p>'; f.scrollTop = f.scrollHeight; }
+  V.A.keeper = () => {
+    if (!V.isMasterMode()) return;
+    V.sheet('<div class="kai"><h3>🪶 ИИ-Хранитель</h3><div class="kmodes"><button class="btn s ' + (KAI.mode === 'strict' ? 'pri' : '') + '" data-act="kaimode" data-m="strict">📜 Строго по оригиналам</button><button class="btn s ' + (KAI.mode === 'ideas' ? 'pri' : '') + '" data-act="kaimode" data-m="ideas">💡 Советы и идеи (по согласованию)</button><button class="btn s ' + (KAI.mode === 'sort' ? 'pri' : '') + '" data-act="kaimode" data-m="sort">🗂️ Разложить по карточкам</button></div><div class="kfeed" id="kfeed"></div><div class="kin"><textarea id="kq" rows="2" placeholder="Ваш вопрос…"></textarea><button class="btn pri" data-act="kaisend">Спросить</button></div><div class="kbar"><button class="btn s" data-act="kaiclear">🧹 Очистить чат</button></div></div>');
+    kfeed();
+  };
+  V.A.kaimode = el => { KAI.mode = el.dataset.m; $$('.kmodes button').forEach(b => b.classList.toggle('pri', b.dataset.m === KAI.mode)); };
+  V.A.kaiclear = () => { KAI.hist = []; kfeed(); };
+  async function askOnce(br, q, only) {
+    await gwPause();
+    const ac = new AbortController(), tm = setTimeout(() => ac.abort(), only === 'main' ? 30000 : 90000);
+    try {
+      const r = await fetch(br.url, { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ master: br.key, action: 'askKeeperAI', question: q, mode: KAI.mode, only: only, useCanon: true, sections: SEC.filter(x => x[0] !== 'draft').map(x => [x[0], x[1]]), history: KAI.hist.filter(h => !h.err && h.text).slice(-8).map(h => ({ role: h.role, text: h.text })) }) });
+      const d = await r.json(); return d && d.ok && (d.answer || d.cards) ? d : (d && d.error && /ключ/.test(d.error) ? { ok: false, fatal: d.error } : null);
+    } catch (e) { return null; } finally { clearTimeout(tm); }
+  }
+  V.A.kaisend = () => {
+    if (!V.isMasterMode() || KAI.busy) return;
+    const q = ($('#kq').value || '').trim(); if (!q) return;
+    V.needBridge(async br => {
+      KAI.busy = true; KAI.hist.push({ role: 'me', text: q }); $('#kq').value = ''; kfeed();
+      const f = $('#kfeed'); f.insertAdjacentHTML('beforeend', '<div class="km ai muted" id="kwait">Хранитель думает…</div>'); f.scrollTop = f.scrollHeight;
+      let d = await askOnce(br, q, 'main');
+      if (!d) d = await askOnce(br, q, 'backup');           // тихая подмена модели
+      KAI.busy = false;
+      if (d && d.cards && d.cards.length) KAI.hist.push({ role: 'ai', cards: d.cards.map(c => Object.assign({ checked: false }, c)), note: d.note || '' });
+      else if (d && d.answer) KAI.hist.push({ role: 'ai', text: d.answer, err: KAI.mode === 'sort' });
+      else KAI.hist.push({ role: 'ai', err: true, text: d && d.fatal ? d.fatal : 'ИИ сейчас не ответил. Повторите вопрос чуть позже.' });
+      kfeed();
+    });
+  };
+  V.A.kaidraft = el => { const h = KAI.hist[+el.dataset.i]; if (!h) return; V.sheetClose(); V.newDraftFromText(h.text); };
+
   V.A.cloudpush = () => V.needBridge(async br => {
     try {
       V.toast('Проверяю облако…'); const meta = await gw(br, { action: 'meta' });
@@ -152,11 +284,18 @@
       $('#pok').onclick = async () => { V.DB = V.fixDB(db); await V.saveNow(); V.sheetClose(); V.toast('Свежая книга загружена'); setTimeout(() => location.reload(), 500); };
     } catch (e) { V.toast('Не удалось: ' + e.message); }
   });
+  /* кнопка Telegram: видна, пока Telegram настроен (или статус ещё неизвестен); если не настроен — спокойная серая строка */
+  function renderTg() {
+    const b = $('#tgbox'); if (!b) return;
+    if (!V.BRIDGE) { b.innerHTML = ''; return; }
+    b.innerHTML = V.LS.get('velma.tg', '?') === '0' ? '<p class="muted small">📨 Telegram: не настроен (по желанию)</p>' : '<button class="big" data-act="tgpull">📨 Забрать заметки из Telegram</button>';
+  }
   /* заметки и фото-референсы из Telegram → только в «Пока в черновиках» (необязательная функция) */
   V.A.tgpull = () => V.needBridge(async br => {
     try {
       V.toast('Забираю заметки…'); const d = await gw(br, { action: 'drafts' });
-      if (d.tg === false) return V.toast('Telegram отключён (по желанию)');
+      if (d.tg === false) { V.LS.set('velma.tg', '0'); renderTg(); return V.toast('Telegram не настроен — это по желанию'); }
+      V.LS.set('velma.tg', '1'); renderTg();
       const rows = d.drafts || []; if (!rows.length) return V.toast('Новых заметок нет');
       const s = secBy('draft'); let ph = 0;
       rows.forEach(r => {
@@ -171,11 +310,11 @@
   });
   /* автопроверка при входе в Мастерскую (если мост уже открыт ПИН-кодом) */
   async function autoCheck() {
-    const note = $('#cloudnote'); if (!note || !V.BRIDGE) return;
+    const note = $('#cloudnote'); if (!note || !V.BRIDGE) return; renderTg();
     const br = V.bridge(); if (!br) { note.innerHTML = '<p class="muted small">☁️ Облако подключено. Нажмите кнопку облака и введите ПИН — книга сверится с облаком.</p>'; return; }
     try {
       const meta = await gw(br, { action: 'meta' });
-      if (meta.tg) $('#tgbox').innerHTML = '<button class="big" data-act="tgpull">📨 Забрать заметки из Telegram</button>';
+      V.LS.set('velma.tg', meta.tg ? '1' : '0'); renderTg();
       if (meta.rev && meta.rev > (V.DB.rev || 0)) note.innerHTML = '<div class="box">☁️ В облаке есть более свежая книга. <button class="btn pri" data-act="cloudpull">Загрузить</button></div>';
       else note.innerHTML = '<p class="muted small">☁️ Книга на этом устройстве не старше облачной.</p>';
     } catch (e) { note.innerHTML = '<p class="muted small warn">☁️ Облако не ответило: ' + esc(e.message) + '</p>'; }

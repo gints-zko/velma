@@ -1,4 +1,4 @@
-/* Вельма v1.0.3 — нижний бар из 5 вкладок, шапка (сворачивается ТОЛЬКО кнопкой 🔼/🔽), «← Назад», «↑ Наверх», вкладка «☰ Ещё». */
+/* Вельма v1.0.6.1 — нижний бар из 5 вкладок, шапка (сворачивается ТОЛЬКО кнопкой 🔼/🔽), «← Назад», «↑ Наверх», вкладка «☰ Ещё». */
 (function (V) {
   'use strict';
   const { $, $$, esc } = V;
@@ -17,6 +17,11 @@
   };
   V.onRoute = function (r) {
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tabOf(r)));
+    // кнопка ИИ-Хранителя: создаётся ТОЛЬКО в режиме автора, у читателей её нет в разметке вовсе
+    let kb = $('#keeperBtn');
+    if (V.isMasterMode && V.isMasterMode()) {
+      if (!kb) { kb = document.createElement('button'); kb.id = 'keeperBtn'; kb.className = 'keeperbtn'; kb.dataset.act = 'keeper'; kb.textContent = '🪶 ИИ-Хранитель'; document.body.appendChild(kb); }
+    } else if (kb) kb.remove();
     const hq = $('#hq'); if (hq && r.name === 'search') { hq.value = r.a || ''; $('#hqx').classList.toggle('on', !!hq.value); }
   };
   function setHdr(hide) {
