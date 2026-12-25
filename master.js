@@ -1,4 +1,4 @@
-/* Вельма v1.0.7 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
+/* Вельма v1.1.0 — «✒️ Мастерская автора и Черновик»: автономная работа в браузере (память телефона + офлайн). */
 (function (V) {
   'use strict';
   const { $, $$, esc } = V;
@@ -24,10 +24,10 @@
       '<label class="big filebtn">📂 Загрузить из копии<input type="file" id="restf" accept=".json,application/json"></label>' +
       '<button class="big" data-act="cloudpush">☁️ Сохранить книгу в облако</button><button class="big" data-act="cloudpull">📥 Загрузить свежую книгу из облака</button><button class="big" data-act="revert">⏪ Откатить версию</button><button class="big" data-act="canonup">📥 Залить .txt оригиналы в базу ИИ</button></div><div id="cloudnote"></div><div id="tgbox"></div>' +
       '<div class="hlprow"><b>Справки</b> ' +
-      '<span>Облако ' + V.renderHelpBtn('hm_sync', 'Синхронизация с Google-Таблицей: «Сохранить в облако» отправляет всю книгу в вашу таблицу, «Загрузить из облака» забирает свежую версию. Перед заменой всегда показывается предупреждение.') + '</span> ' +
-      '<span>JSON ' + V.renderHelpBtn('hm_json', 'Экспорт — файл-копия всей книги (💾). Импорт — «📂 Загрузить из копии»: текущая книга на телефоне будет заменена содержимым файла.') + '</span> ' +
-      '<span>Пароль ' + V.renderHelpBtn('hm_pw', 'ПИН-код автора меняется только владельцем в Пульте (поле «ПИН автора» в секретах). В браузере сменить его нельзя — так безопаснее.') + '</span> ' +
-      '<span>Оригиналы ' + V.renderHelpBtn('hm_orig', 'Загрузка .txt-файлов канона в закрытую таблицу «Канон_Оригиналы». На них опирается ИИ-Хранитель. Читателям эти тексты не отдаются никогда.') + '</span></div>' +
+      '<span>Облако ' + V.renderHelpBtn('hm_sync') + '</span> ' +
+      '<span>JSON ' + V.renderHelpBtn('hm_json') + '</span> ' +
+      '<span>Пароль ' + V.renderHelpBtn('hm_pw') + '</span> ' +
+      '<span>Оригиналы ' + V.renderHelpBtn('hm_orig') + '</span></div>' +
       '<p class="muted small' + (stale ? ' warn' : '') + '">Последняя копия: ' + ago(last) + (stale ? ' — сохраните новую, чтобы не потерять записи.' : '.') + ' Записей: ' + cards.length + ', черновиков: ' + dr + '.</p>' +
       '<button class="big pri" data-act="newrec">➕ Новая запись в гримуар</button>' +
       '<div class="tools"><button data-act="linkcheck">🔗 Проверка ссылок</button><button data-act="threads">🧭 Путеводитель и нити</button><button data-act="authorguide">✍️ Руководство автора</button><button data-act="preview">👁 Глазами читателя</button><button data-act="night">' + (night ? '☀ Выключить' : '🌘 Включить') + ' «Ночь Безлика»</button><button data-act="logout">🚪 Выйти</button></div>' +
@@ -177,7 +177,7 @@
   };
   V.A.canonup = () => {
     if (!V.isMasterMode()) return;
-    V.sheet('<h3>📥 Залить .txt оригиналы в базу ИИ' + V.renderHelpBtn('hk_up', 'Выберите один или несколько .txt-файлов канона. Текст режется на порции примерно по 1800 знаков и уходит в закрытую таблицу «Канон_Оригиналы». Файл с тем же именем заменяет прежний — дублей не будет.') + '</h3><label class="big filebtn">Выбрать .txt файлы<input type="file" id="canf" accept=".txt,text/plain" multiple></label><div id="canprog" class="muted small"></div>', 'small');
+    V.sheet('<h3>📥 Залить .txt оригиналы в базу ИИ' + V.renderHelpBtn('hk_up') + '</h3><label class="big filebtn">Выбрать .txt файлы<input type="file" id="canf" accept=".txt,text/plain" multiple></label><div id="canprog" class="muted small"></div>', 'small');
     $('#canf').onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       const prog = $('#canprog'), all = [];
@@ -196,7 +196,7 @@
       });
     };
   };
-  const KAI = { hist: [], mode: 'strict', busy: false };
+  const KAI = { hist: [], mode: 'strict', busy: false }; V.KAI = KAI; V.kfeed = () => kfeed();
 
   /* ---------- «Разложить по карточкам»: карточки-предложения (все галочки по умолчанию СНЯТЫ) ---------- */
   const PK = [['icon', 'Значок (эмодзи)'], ['title', 'Название'], ['desc', 'Кратко для плашки'], ['term', 'Мини-термин для Словаря'], ['tags', 'Теги и Лики']];
@@ -233,20 +233,20 @@
   }
   V.A.proppub = el => propSave(el.dataset.mi, false);
   V.A.propdraft = el => propSave(el.dataset.mi, true);
-  function kfeed() { const f = $('#kfeed'); if (!f) return; f.innerHTML = KAI.hist.length ? KAI.hist.map((h, i) => { if (h.cards) return propsHtml(h, i); return '<div class="km ' + (h.role === 'me' ? 'me' : 'ai') + '">' + esc(h.text) + (h.role === 'ai' && !h.err ? '<div class="kbar"><button class="btn s" data-act="kaidraft" data-i="' + i + '">➕ Создать черновик карточки</button></div>' : '') + '</div>'; }).join('') : '<p class="muted small">Спросите о каноне Вельмы или о работе сайта. В режиме «Строго по оригиналам» ИИ отвечает только по загруженным текстам.</p>'; f.scrollTop = f.scrollHeight; }
+  function kfeed() { if (V.kaiSave) V.kaiSave(); const f = $('#kfeed'); if (!f) return; f.innerHTML = KAI.hist.length ? KAI.hist.map((h, i) => { if (h.cards) return propsHtml(h, i); return '<div class="km ' + (h.role === 'me' ? 'me' : 'ai') + '">' + esc(h.text) + (h.authUrl ? '<a class="btn pri authbtn" href="' + esc(h.authUrl) + '" target="_blank" rel="noopener">🔓 Разрешить доступ в Google</a><button class="btn authbtn" data-act="kairetry">🔄 Я разрешил — повторить вопрос</button>' : '') + (h.role === 'ai' && !h.err ? '<div class="kbar"><button class="btn s" data-act="kaidraft" data-i="' + i + '">➕ Создать черновик карточки</button></div>' : '') + '</div>'; }).join('') : '<p class="muted small">Спросите о каноне Вельмы или о работе сайта. В режиме «Строго по оригиналам» ИИ отвечает только по загруженным текстам.</p>'; f.scrollTop = f.scrollHeight; }
   V.A.keeper = () => {
     if (!V.isMasterMode()) return;
     V.sheet('<div class="kai"><h3>🪶 ИИ-Хранитель</h3><div class="kmodes"><button class="btn s ' + (KAI.mode === 'strict' ? 'pri' : '') + '" data-act="kaimode" data-m="strict">📜 Строго по оригиналам</button><button class="btn s ' + (KAI.mode === 'ideas' ? 'pri' : '') + '" data-act="kaimode" data-m="ideas">💡 Советы и идеи (по согласованию)</button><button class="btn s ' + (KAI.mode === 'sort' ? 'pri' : '') + '" data-act="kaimode" data-m="sort">🗂️ Разложить по карточкам</button></div><div class="kfeed" id="kfeed"></div><div class="kin"><textarea id="kq" rows="2" placeholder="Ваш вопрос…"></textarea><button class="btn pri" data-act="kaisend">Спросить</button></div><div class="kbar"><button class="btn s" data-act="kaiclear">🧹 Очистить чат</button></div></div>');
     kfeed();
   };
   V.A.kaimode = el => { KAI.mode = el.dataset.m; $$('.kmodes button').forEach(b => b.classList.toggle('pri', b.dataset.m === KAI.mode)); };
-  V.A.kaiclear = () => { KAI.hist = []; kfeed(); };
+  V.A.kaiclear = () => { KAI.hist = []; kfeed(); if (V.kaiSave) V.kaiSave(); };
   async function askOnce(br, q, only) {
     await gwPause();
     const ac = new AbortController(), tm = setTimeout(() => ac.abort(), only === 'main' ? 30000 : 90000);
     try {
-      const r = await fetch(br.url, { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ master: br.key, action: 'askKeeperAI', question: q, mode: KAI.mode, only: only, useCanon: true, sections: SEC.filter(x => x[0] !== 'draft').map(x => [x[0], x[1]]), history: KAI.hist.filter(h => !h.err && h.text).slice(-8).map(h => ({ role: h.role, text: h.text })) }) });
-      const d = await r.json(); return d && d.ok && (d.answer || d.cards) ? d : (d && d.error && /ключ/.test(d.error) ? { ok: false, fatal: d.error } : { fail: true, debug: (d && (d.debug_error || d.error)) || '' });
+      const r = await fetch(br.url, { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ master: br.key, action: 'askKeeperAI', question: q, mode: KAI.mode, only: only, useCanon: true, persona: V.kaiPersona ? V.kaiPersona() : '', screen: V.screenCtx ? V.screenCtx().text : '', sections: SEC.filter(x => x[0] !== 'draft').map(x => [x[0], x[1]]), history: KAI.hist.filter(h => !h.err && h.text).slice(-8).map(h => ({ role: h.role, text: h.text })) }) });
+      const d = await r.json(); if (d && d.error === 'need_auth') return { fail: true, needAuth: true, url: d.auth_url || br.url, debug: d.debug_error || '' }; return d && d.ok && (d.answer || d.cards) ? d : (d && d.error && /ключ/.test(d.error) ? { ok: false, fatal: d.error } : { fail: true, debug: (d && (d.debug_error || d.error)) || '' });
     } catch (e) { return { fail: true, debug: (only === 'main' ? 'основная модель: ' : 'запасные модели: ') + (e && e.name === 'AbortError' ? 'нет ответа за ' + (only === 'main' ? 30 : 90) + ' сек' : 'нет связи со Шлюзом') }; } finally { clearTimeout(tm); }
   }
   V.A.kaisend = () => {
@@ -256,14 +256,16 @@
       KAI.busy = true; KAI.hist.push({ role: 'me', text: q }); $('#kq').value = ''; kfeed();
       const f = $('#kfeed'); f.insertAdjacentHTML('beforeend', '<div class="km ai muted" id="kwait">Хранитель думает…</div>'); f.scrollTop = f.scrollHeight;
       let d = await askOnce(br, q, 'main'), dbg = '';
-      if (d && d.fail) { dbg = d.debug; d = await askOnce(br, q, 'backup'); if (d && d.fail) d.debug = [dbg, d.debug].filter(Boolean).join(' | '); }   // тихая подмена модели
+      if (d && d.fail && !d.needAuth) { dbg = d.debug; d = await askOnce(br, q, 'backup'); if (d && d.fail) d.debug = [dbg, d.debug].filter(Boolean).join(' | '); }   // тихая подмена модели
       KAI.busy = false;
       if (d && d.cards && d.cards.length) KAI.hist.push({ role: 'ai', cards: d.cards.map(c => Object.assign({ checked: false }, c)), note: d.note || '' });
       else if (d && d.answer) KAI.hist.push({ role: 'ai', text: d.answer, err: KAI.mode === 'sort' });
+      else if (d && d.needAuth) KAI.hist.push({ role: 'ai', err: true, authUrl: d.url, text: 'Шлюзу нужно один раз разрешить доступ в интернет (внешние запросы к Gemini). Нажмите кнопку ниже, в окне Google выберите свой аккаунт и нажмите «Разрешить» — потом вернитесь сюда и нажмите «Повторить вопрос». Править код не нужно.' });
       else KAI.hist.push({ role: 'ai', err: true, text: d && d.fatal ? d.fatal : 'ИИ сейчас не ответил.' + (d && d.debug ? '\n\nДиагностика Google API: ' + d.debug : ' Повторите вопрос чуть позже.') });
       kfeed();
     });
   };
+  V.A.kairetry = () => { const i = KAI.hist.map(h => h.role + (h.authUrl ? 'A' : '')).lastIndexOf('aiA'); const qs = KAI.hist.slice(0, i).reverse().find(h => h.role === 'me'); if (!qs) return; KAI.hist.splice(i - 1 >= 0 ? i - 1 : 0); $('#kq').value = qs.text; V.A.kaisend(); };
   V.A.kaidraft = el => { const h = KAI.hist[+el.dataset.i]; if (!h) return; V.sheetClose(); V.newDraftFromText(h.text); };
 
   V.A.cloudpush = () => V.needBridge(async br => {
@@ -307,7 +309,7 @@
     if (cloud) list = list.concat(cloud.filter(x => x.tier === tab && !list.some(y => y.id === x.id)).map(x => Object.assign({ src: 'cloud' }, x)));
     list.sort((x, y) => y.at < x.at ? -1 : 1);
     const row = x => '<div class="pk"><b>' + esc(fmtAt(x.at)) + '</b>' + (x.anchor ? ' <i class="bg ok">опорный снимок дня</i>' : '') + (x.src === 'cloud' ? ' <i class="bg">☁️ облако</i>' : '') + '<br><small>' + esc(x.reason || '') + ' · записей: ' + x.count + '</small><div class="tools"><button class="btn pri" data-act="bkrestore" data-id="' + x.id + '" data-src="' + x.src + '" data-tier="' + tab + '">⏪ Восстановить</button></div></div>';
-    V.sheet('<h3>⏪ Откатить версию</h3>' + V.renderHelpBtn('hk_rev', 'Backup — 5 последних снимков (перед слиянием, загрузкой, сохранением в облако, правкой ИИ и откатом). Old Backup — 5 архивных: сюда переезжают вытесненные снимки и опорный снимок первого действия дня. Перед откатом тоже делается снимок.') +
+    V.sheet('<h3>⏪ Откатить версию</h3>' + V.renderHelpBtn('hk_rev') +
       '<div class="tools"><button class="btn s ' + (tab === 'backup' ? 'pri' : '') + '" data-act="bktab" data-tab="backup">Backup (' + bk.length + ')</button><button class="btn s ' + (tab === 'old' ? 'pri' : '') + '" data-act="bktab" data-tab="old">Old Backup (' + old.length + ')</button><button class="btn s" data-act="bkcloud" data-tab="' + tab + '">☁️ Показать облачные</button></div>' +
       '<div class="list">' + (list.map(row).join('') || '<p class="muted">Снимков пока нет — они появятся автоматически.</p>') + '</div>');
     V._bkCloud = cloud;

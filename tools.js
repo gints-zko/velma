@@ -21,7 +21,7 @@
     ents.sort((a, b) => a.t.localeCompare(b.t, 'ru'));
     const by = {}; ents.forEach(e => { const l = letterOf(e.t); (by[l] = by[l] || []).push(e); });
     const tops = [['', 'Все']].concat(['p_cosmos', 'p_pantheon', 'p_magic', 'p_map'].map(i => [i, (V.node(i) || {}).title || i])).concat([['mini', 'Мини-термины']]);
-    let h = '<h2>А–Я · Словарь</h2>' + mh('ht_dict', 'Словарь собирается сам из строки «Мини-термин» в карточках. Чтобы слово появилось здесь, заполните это поле в редакторе.') + '<div class="ruler">' + ALPHA.map(l => by[l] ? '<a href="#" data-act="jump" data-l="' + l + '" class="on">' + l + '</a>' : '<span>' + l + '</span>').join('') + '</div>' +
+    let h = '<h2>А–Я · Словарь</h2>' + mh('ht_dict') + '<div class="ruler">' + ALPHA.map(l => by[l] ? '<a href="#" data-act="jump" data-l="' + l + '" class="on">' + l + '</a>' : '<span>' + l + '</span>').join('') + '</div>' +
       '<input id="dq" placeholder="Найти слово…" value="' + esc(r.q.get('q') || '') + '" autocomplete="off"><div class="chips">' + tops.map(t => '<a class="chip' + (topic === t[0] ? ' on' : '') + '" href="#/dict?t=' + t[0] + '">' + esc(t[1]) + '</a>').join('') + '</div>';
     if (V.canEdit()) h += '<div class="tools"><button data-act="termnew">＋ Мини-термин</button></div>';
     const keys = Object.keys(by).sort((a, b) => ALPHA.indexOf(a) - ALPHA.indexOf(b));
@@ -41,7 +41,7 @@
   /* ---------- поиск ---------- */
   V.routes.search = function (r) {
     const q = (r.a || '').toLowerCase();
-    let h = '<h2>Поиск</h2>' + mh('ht_search', 'Ищет по названиям, кратким описаниям, тегам и тексту статей. Для автора найденные черновики помечены.') + '' + (q.length > 1 ? '' : '<p class="muted">Введите слово или фразу в строку поиска вверху (стрелка 🔽 в углу раскрывает шапку).</p>');
+    let h = '<h2>Поиск</h2>' + mh('ht_search') + '' + (q.length > 1 ? '' : '<p class="muted">Введите слово или фразу в строку поиска вверху (стрелка 🔽 в углу раскрывает шапку).</p>');
     if (q.length > 1) {
       const res = V.nodes().filter(n => n.kind === 'card' && V.isVisible(n) && (n.title + ' ' + (n.alias || []).join(' ') + ' ' + V.cardText(n)).toLowerCase().includes(q));
       h += '<div class="tiles">' + (res.map(n => V.tile(n)).join('') || '<div class="empty">Ничего не найдено.</div>') + '</div>';
@@ -73,7 +73,7 @@
   };
   V.A.pick = () => {
     const ids = V.DB.settings.pinned.filter(i => V.node(i) && V.isVisible(V.node(i)));
-    let h = '<h3>📌 Подборка под сцену главы</h3>' + mh('ht_pick', 'До 5 закреплённых карточек, нужных для текущей главы. «Экспорт подборки» отдаёт их одним .txt-файлом.') + '<input id="pk_ch" placeholder="Какая глава?" value="' + esc(V.DB.settings.chapter || '') + '">';
+    let h = '<h3>📌 Подборка под сцену главы</h3>' + mh('ht_pick') + '<input id="pk_ch" placeholder="Какая глава?" value="' + esc(V.DB.settings.chapter || '') + '">';
     if (!ids.length) h += '<p class="muted">Пусто. Откройте карточку и нажмите «📌 В подборку главы» (до 5 карточек).</p>';
     h += ids.map(i => { const n = V.node(i), f = n.fields || {}; return '<div class="pk"><a href="#/c/' + n.id + '" data-act="sheetx"><b>' + esc(n.icon || '') + ' ' + esc(n.title) + '</b></a><button class="x" data-act="pinadd" data-id="' + n.id + '" aria-label="Открепить">✕</button><p>' + esc(n.desc || '') + '</p>' + ((V.TPL[n.tpl] || V.TPL[2]).fields.filter(fd => fd[2] !== 'act' && fd[2] !== 'pin' && f[fd[0]]).slice(0, 3).map(fd => '<div class="fr"><span>' + esc(fd[1]) + '</span><em>' + esc(f[fd[0]]) + '</em></div>').join('')) + (n.tabu ? '<div class="pkt">⛔ ' + esc(n.tabu.split('\n')[0]) + '</div>' : '') + '</div>'; }).join('');
     if (ids.length) h += '<button class="btn pri" data-act="pickexp">⬇ Экспорт подборки в .txt</button>';
@@ -94,7 +94,7 @@
       (n.extra || []).forEach(e => { if (/табу|запрет|закон/i.test(e.k) && e.v) lines.push(e.v); });
       if (lines.length) items.push({ n, lines });
     });
-    let h = '<h2>⚖️ Законы и Табу Вельмы</h2>' + mh('ht_laws', 'Свиток собирается сам из поля «Запреты и табу» в карточках — по одной строке на запрет. Править нужно в самих карточках.') + '<p class="muted">Свиток собирается сам из полей «Запреты и табу» всех ' + (V.reader ? 'опубликованных ' : '') + 'карточек.</p>';
+    let h = '<h2>⚖️ Законы и Табу Вельмы</h2>' + mh('ht_laws') + '<p class="muted">Свиток собирается сам из полей «Запреты и табу» всех ' + (V.reader ? 'опубликованных ' : '') + 'карточек.</p>';
     h += items.length ? '<div class="scroll">' + items.map(x => '<section><h3><a href="#/c/' + x.n.id + '">' + esc(x.n.icon || '') + ' ' + esc(x.n.title) + '</a></h3><ul class="tabu">' + x.lines.map(l => '<li>' + esc(l) + '</li>').join('') + '</ul></section>').join('') + '</div><div class="tools"><button data-act="lawsexp">⬇ Свиток в .txt</button></div>' : '<div class="empty">Запретов пока нет.</div>';
     V._laws = items; return h;
   };
@@ -104,7 +104,7 @@
   V.routes.time = function () {
     const T = V.DB.timeline.slice().sort((a, b) => (a.order || 0) - (b.order || 0));
     const eras = []; T.forEach(t => { let e = eras.find(x => x.n === t.era); if (!e) eras.push(e = { n: t.era, a: [] }); e.a.push(t); });
-    let h = '<h2>⏳ Хронология Эпох</h2>' + mh('ht_time', 'Лента событий по эпохам. «＋ Событие» добавляет запись, «⬇ .txt» выгружает хронологию в текстовый файл.') + '<p class="muted">Лента событий саги. Даты в каноне пока не закреплены — эпохи названы условно.</p>';
+    let h = '<h2>⏳ Хронология Эпох</h2>' + mh('ht_time') + '<p class="muted">Лента событий саги. Даты в каноне пока не закреплены — эпохи названы условно.</p>';
     if (V.canEdit()) h += '<div class="tools"><button data-act="tlnew">＋ Событие</button><button data-act="timeexp">⬇ .txt</button></div>';
     h += eras.map(e => '<section class="era"><h3>' + esc(e.n) + '</h3>' + e.a.map(t => '<div class="ev"><i></i><div><b>' + esc(t.title) + '</b><p>' + esc(t.text) + '</p>' + (V.canEdit() ? '<button class="x s" data-act="tledit" data-id="' + t.id + '">✎</button>' : '') + '</div></div>').join('') + '</section>').join('') || '<div class="empty">Событий пока нет.</div>';
     return h;
@@ -153,7 +153,7 @@
   const THR = () => { V.DB.settings.threads = V.DB.settings.threads || []; return V.DB.settings.threads; };
   V.A.threads = () => {
     if (!V.isMasterMode()) return;
-    let h = '<h3>🧭 Путеводитель и нити</h3>' + V.renderHelpBtn('ht_thr', '«Открытый Путеводитель» видят все читатели на главной — это пошаговое знакомство с миром. «Закрытая нить» — рабочий блокнот для глав: видна только вам. В нить попадают карточки из вашей подборки (📌).') + '<div class="list">';
+    let h = '<h3>🧭 Путеводитель и нити</h3>' + V.renderHelpBtn('ht_thr') + '<div class="list">';
     h += THR().map((t, i) => '<div class="pk"><b>' + (t.vis === 'closed' ? '🔒' : '🌍') + ' ' + esc(t.title) + '</b> <small class="muted">карточек: ' + t.ids.length + '</small><div class="tools"><button data-act="thvis" data-i="' + i + '">' + (t.vis === 'closed' ? 'Сделать открытым' : 'Сделать закрытой') + '</button><button data-act="thadd" data-i="' + i + '">＋ Закреплённые</button><button data-act="thdel" data-i="' + i + '">🗑</button></div></div>').join('') || '<p class="muted">Нитей пока нет.</p>';
     h += '</div><label>Название новой нити</label><input id="th_n" placeholder="Например: Глава 3 — Огненный перевал"><label>Видимость</label><select id="th_v"><option value="open">🌍 Открытый Путеводитель</option><option value="closed">🔒 Закрытая сюжетная нить (только для автора)</option></select><button class="btn pri" data-act="thnew">Создать из закреплённых карточек</button>';
     V.sheet(h);
@@ -181,7 +181,7 @@
       while ((m = re.exec(tx))) { const nm = m[1].trim(); if (nm && !names.has(nm.toLowerCase())) (missing[nm] = missing[nm] || []).push(n.title); }
       OLD.forEach(o => { if (tx.toLowerCase().includes(o[0].toLowerCase())) olds.push({ n, o }); });
     });
-    let h = '<h3>🔗 Проверка ссылок и названий</h3>' + V.renderHelpBtn('ht_lc', 'Показывает ссылки [[Название]], для которых нет карточки (можно создать черновик в 1 клик), и упоминания старых черновых названий — с переходом к правке.');
+    let h = '<h3>🔗 Проверка ссылок и названий</h3>' + V.renderHelpBtn('ht_lc');
     const ks = Object.keys(missing);
     h += '<h4>Висячие ссылки: ' + ks.length + '</h4>' + (ks.length ? ks.slice(0, 60).map(k => '<div class="pk"><b>[[' + esc(k) + ']]</b> <small class="muted">в: ' + esc([...new Set(missing[k])].slice(0, 3).join(', ')) + '</small><div class="tools"><button data-act="lcmk" data-t="' + esc(k) + '">➕ Создать черновик</button></div></div>').join('') : '<p class="muted">Все ссылки ведут на существующие карточки ✅</p>');
     h += '<h4>Старые названия: ' + olds.length + '</h4>' + (olds.length ? olds.slice(0, 80).map(x => '<div class="pk"><a href="#/e/' + x.n.id + '" data-act="sheetx"><b>' + esc(x.n.title) + '</b></a><br><small>«' + esc(x.o[0]) + '» → «' + esc(x.o[1]) + '» · нажмите, чтобы править</small></div>').join('') : '<p class="muted">Старых названий не найдено ✅</p>');

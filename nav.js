@@ -1,4 +1,4 @@
-/* Вельма v1.0.7 — нижний бар из 5 вкладок, шапка (сворачивается ТОЛЬКО кнопкой 🔼/🔽), «← Назад», «↑ Наверх», вкладка «☰ Ещё». */
+/* Вельма v1.1.0 — нижний бар из 5 вкладок, шапка (сворачивается ТОЛЬКО кнопкой 🔼/🔽), «← Назад», «↑ Наверх», вкладка «☰ Ещё». */
 (function (V) {
   'use strict';
   const { $, $$, esc } = V;
@@ -18,6 +18,9 @@
   V.onRoute = function (r) {
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tabOf(r)));
     if (V.helpify) setTimeout(V.helpify, 0);
+    // кнопка «🎛️ Пульт»: только при локальном запуске (localhost / 127.0.0.1); на публичном сайте её нет вовсе
+    let pb = $('#pultBtn');
+    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) { if (!pb) { pb = document.createElement('button'); pb.id = 'pultBtn'; pb.dataset.act = 'gopult'; pb.textContent = '🎛️ Пульт'; document.body.appendChild(pb); } } else if (pb) pb.remove();
     // кнопка ИИ-Хранителя: создаётся ТОЛЬКО в режиме автора, у читателей её нет в разметке вовсе
     let kb = $('#keeperBtn');
     if (V.isMasterMode && V.isMasterMode()) {
@@ -32,6 +35,13 @@
   }
   /* прокрутка больше НЕ трогает шапку — только показ кнопки «↑ Наверх» */
   function onScroll() { $('#totop').classList.toggle('show', window.scrollY > 400); }
+  // адрес локального Единого Пульта: запоминаем, откуда нас открыли (порт не зашит — только то, что передал сам Пульт или ввёл владелец)
+  try { if (document.referrer) { const u = new URL(document.referrer); if (/^(localhost|127\.0\.0\.1)$/.test(u.hostname) && u.origin !== location.origin) localStorage.setItem('velma.pult', u.origin + '/'); } } catch (e) { }
+  V.A.gopult = () => {
+    let a = ''; try { a = localStorage.getItem('velma.pult') || ''; } catch (e) { }
+    if (!a) { a = (prompt('Адрес Единого Пульта (например 127.0.0.1:порт — его видно в строке браузера Пульта):') || '').trim(); if (!a) return; if (!/^https?:\/\//.test(a)) a = 'http://' + a; try { localStorage.setItem('velma.pult', a); } catch (e) { } }
+    location.href = a;
+  };
   V.A.hdrtog = () => setHdr(!hid);
   V.A.totop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
   V.A.hqx = () => { const q = $('#hq'); q.value = ''; $('#hqx').classList.remove('on'); q.focus(); };

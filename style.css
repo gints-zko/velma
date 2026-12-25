@@ -187,3 +187,25 @@ body.scrollmode .dos{font-size:var(--sf,18px);line-height:1.65;color:#2d2113;bac
 #helpmodal .hm-x{position:absolute;right:8px;top:8px;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--bg2);color:var(--ink);font-size:1rem}
 h2 .velma-help-btn,h3 .velma-help-btn{font-size:12px}.tools .velma-help-btn{align-self:center}
 .cvban{margin:8px 0;padding:9px 11px;border:1px solid #d9a92a;border-left:4px solid #d9a92a;border-radius:10px;background:rgba(232,185,35,.15);font-size:.88rem;overflow-wrap:break-word}
+
+/* v1.0.7.1 */
+#helpmodal .hm-q{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:2px solid var(--ink);color:var(--ink);font:700 14px/1 Georgia,serif;margin-right:4px;vertical-align:middle}
+#helpmodal .hm-h{color:var(--ink)}
+.bh{display:inline-flex;align-items:center;gap:5px;flex-wrap:nowrap;max-width:100%;vertical-align:middle}.bh>button,.bh>a{min-width:0;max-width:100%}.bh .velma-help-btn{margin-left:0;flex:0 0 22px}
+.bh.bhw{display:flex;width:100%}.bh.bhw>button{flex:1 1 auto}
+.keeperbtn{left:auto;right:12px;bottom:130px;max-width:calc(100vw - 90px)}
+#pultBtn{position:fixed;left:10px;bottom:76px;z-index:54;padding:8px 12px;border-radius:20px;border:1px solid var(--line);background:var(--hd1);color:var(--hdt);font:600 .85rem Georgia,serif;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+body.scrollmode #pultBtn{display:none!important}
+#hdrTog{background:var(--hd1)!important;color:var(--hdt)!important;border-color:var(--hdt)!important}
+.kai .authbtn{display:block;margin-top:6px;text-align:center}
+/* v1.1.0 */
+html{overflow-x:clip}body{overflow-x:clip}
+#hdr{position:sticky;top:0;z-index:30}#hdr.hid{position:sticky;top:0;z-index:30}
+.kscr{margin:4px 0 6px;padding:6px 10px;border-radius:10px;background:var(--card,#fff7e6);border:1px solid var(--line,#c9a85c);font-size:.88rem}
+.emobtn{width:40px;min-width:40px;height:40px;padding:0;margin-left:6px;border-radius:10px;border:1px solid var(--line,#c9a85c);background:var(--card,#fff7e6);font-size:1.15rem}
+#emopanel{margin:6px 0;padding:8px;border:1px solid var(--line,#c9a85c);border-radius:12px;background:var(--card,#fff7e6)}
+#emopanel .eg{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px}
+#emopanel .ei{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-bottom:4px}
+#emopanel .ei button{font-size:1.4rem;padding:6px 0;border-radius:8px;border:1px solid transparent;background:transparent}
+.kbackbtn{position:fixed;left:50%;transform:translateX(-50%);bottom:122px;z-index:40;padding:10px 16px;border-radius:22px;border:2px solid var(--acc,#b8860b);background:var(--hd1,#2a1b3d);color:var(--hdt,#fff);font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.4)}
+.aibtn{margin:4px 0}.aih textarea{width:100%;box-sizing:border-box}
